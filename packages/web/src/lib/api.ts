@@ -1,0 +1,344 @@
+import type {
+  AppSettings,
+  Batch,
+  ConvertProfile,
+  PlatformId,
+  PlatformMeta,
+  Playlist,
+  PlaylistSummary,
+  Quality,
+  SearchResult,
+  SearchType,
+  SourcePlugin,
+  TaskItem,
+  Track,
+} from '@fm/shared';
+
+/**
+ * 后端调用封装。
+ *
+ * 后端统一返回 { ok, data } / { ok, error }，所以这里把失败一律转成
+ * 带 code/hint 的 ApiError 抛出，界面层只需要 catch 一种东西。
+ */
+
+export class ApiError extends Error {
+  readonly code: string;
+  readonly hint?: string;
+  readonly status: number;
+
+  constructor(code: string, message: string, status: number, hint?: string) {
+    super(message);
+    this.name = 'ApiError';
+    this.code = code;
+    this.status = status;
+    if (hint) this.hint = hint;
+  }
+}
+
+type Envelope<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string; hint?: string } };
+
+async function call<T>(
+  method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
+  path: string,
+  body?: unknown,
+  signal?: AbortSignal,
+): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      method,
+      ...(body !== undefined
+        ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }
+        : {}),
+      ...(signal ? { signal } : {}),
+    });
+  } catch (err) {
+    if ((err as Error).name === 'AbortError') throw err;
+    throw new ApiError(
+      'NETWORK',
+      '连不上本地服务',
+      0,
+      '确认后端在跑（npm run dev:server），默认端口 5178。',
+    );
+  }
+
+  let json: Envelope<T>;
+  try {
+    json = (await res.json()) as Envelope<T>;
+  } catch {
+    throw new ApiError('BAD_RESPONSE', `服务返回了无法解析的内容（HTTP ${res.status}）`, res.status);
+  }
+
+  if (!json.ok) {
+    throw new ApiError(json.error.code, json.error.message, res.status, json.error.hint);
+  }
+  return json.data;
+}
+
+const qs = (params: Record<string, string | number | boolean | undefined>): string => {
+  const sp = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v === undefined || v === null || v === '') continue;
+    sp.set(k, String(v));
+  }
+  const s = sp.toString();
+  return s ? `?${s}` : '';
+};
+
+/* ------------------------------------------------------------------ *
+ * 环境与平台
+ * ------------------------------------------------------------------ */
+
+export interface HealthInfo {
+  ok: boolean;
+  ffmpeg:
+    | {
+        available: true;
+        path: string;
+        version: string;
+        source: string;
+        encoders: { mp3: boolean; aac: boolean; flac: boolean; vorbis: boolean; opus: boolean };
+      }
+    | { available: false; error: string };
+  ytDlp: { available: boolean };
+  spotify: { configured: boolean };
+  cookies: Record<PlatformId, boolean>;
+  dirs: { download: string; convert: string };
+  proxy: string | null;
+}
+
+export const api = {
+  health: () => call<HealthInfo>('GET', '/api/health'),
+
+  platforms: () =>
+    call<{ order: PlatformId[]; platforms: PlatformMeta[]; profiles: ConvertProfile[] }>(
+      'GET',
+      '/api/platforms',
+    ),
+
+  /* ---------------- 搜索 ---------------- */
+
+  search: (
+    params: { keyword: string; platform: PlatformId; type: SearchType; page: number; pageSize: number },
+    signal?: AbortSignal,
+  ) => call<SearchResult>('GET', `/api/search${qs(params)}`, undefined, signal),
+
+  lyrics: (platform: PlatformId, id: string, title?: string) =>
+    call<{ lyrics: string | null }>('GET', `/api/lyrics${qs({ platform, id, title })}`),
+
+  /* ---------------- 导入 ---------------- */
+
+  identify: (input: string, signal?: AbortSignal) =>
+    call<
+      | { recognized: false; expanded?: string; reason: string }
+      | {
+          recognized: true;
+          expanded: string;
+          ref: { platform: PlatformId; type: string; id: string };
+          platform: PlatformMeta;
+          typeLabel: string;
+        }
+    >('POST', '/api/identify', { input }, signal),
+
+  import: (input: string, opts: { platform?: PlatformId; order?: string; save?: boolean } = {}) =>
+    call<{
+      playlist: Playlist;
+      source: { kind: string; detail: string };
+      skipped?: string[];
+      localKey?: string;
+    }>('POST', '/api/import', { input, ...opts }),
+
+  importRef: (
+    ref: { platform: PlatformId; type: 'playlist' | 'album' | 'artist' | 'track'; id: string },
+    save = false,
+  ) => call<{ playlist: Playlist; localKey?: string }>('POST', '/api/import/ref', { ...ref, save }),
+
+  importText: (text: string, opts: { order?: string; name?: string; save?: boolean } = {}) =>
+    call<{ playlist: Playlist; skipped: string[]; localKey?: string }>('POST', '/api/import/text', {
+      text,
+      ...opts,
+    }),
+
+  importFile: (filename: string, content: string, save = true) =>
+    call<{ playlist: Playlist; source: { kind: string; detail: string }; skipped?: string[]; localKey?: string }>(
+      'POST',
+      '/api/import/file',
+      { filename, content, save },
+    ),
+
+  /* ---------------- 歌单库 ---------------- */
+
+  listPlaylists: () =>
+    call<{
+      playlists: (PlaylistSummary & {
+        savedAt: number;
+        updatedAt: number;
+        sourceKind: string;
+        localKey: string;
+      })[];
+    }>('GET', '/api/library/playlists'),
+
+  getPlaylist: (key: string) =>
+    call<Playlist & { savedAt: number; updatedAt: number; sourceKind: string }>(
+      'GET',
+      `/api/library/playlists/${encodeURIComponent(key)}`,
+    ),
+
+  createPlaylist: (name: string, tracks: Track[] = []) =>
+    call<{ playlist: Playlist; localKey: string }>('POST', '/api/library/playlists', { name, tracks }),
+
+  renamePlaylist: (key: string, name: string) =>
+    call<Playlist>('PATCH', `/api/library/playlists/${encodeURIComponent(key)}`, { name }),
+
+  deletePlaylist: (key: string) =>
+    call<{ removed: boolean }>('DELETE', `/api/library/playlists/${encodeURIComponent(key)}`),
+
+  refreshPlaylist: (key: string) =>
+    call<{ playlist: Playlist; added: number }>(
+      'POST',
+      `/api/library/playlists/${encodeURIComponent(key)}/refresh`,
+    ),
+
+  addTracks: (key: string, tracks: Track[]) =>
+    call<{ playlist: Playlist; added: number }>(
+      'POST',
+      `/api/library/playlists/${encodeURIComponent(key)}/tracks`,
+      { tracks },
+    ),
+
+  removeTracks: (key: string, trackKeys: string[]) =>
+    call<Playlist>('DELETE', `/api/library/playlists/${encodeURIComponent(key)}/tracks`, { trackKeys }),
+
+  exportUrl: (key: string, format: 'json' | 'csv' | 'm3u' | 'txt') =>
+    `/api/library/playlists/${encodeURIComponent(key)}/export?format=${format}`,
+
+  /* ---------------- 下载 ---------------- */
+
+  download: (body: {
+    tracks: Track[];
+    name?: string;
+    playlistName?: string;
+    quality?: Quality;
+    crossPlatform?: boolean;
+    autoConvertProfileId?: string | null;
+  }) => call<{ batchId: string; taskIds: string[]; total: number }>('POST', '/api/download', body),
+
+  downloadPlaylist: (
+    key: string,
+    body: {
+      quality?: Quality;
+      crossPlatform?: boolean;
+      autoConvertProfileId?: string | null;
+      trackKeys?: string[];
+      skipUnavailable?: boolean;
+    } = {},
+  ) =>
+    call<{ batchId: string; taskIds: string[]; total: number }>(
+      'POST',
+      `/api/download/playlist/${encodeURIComponent(key)}`,
+      body,
+    ),
+
+  resolvePreview: (track: Track, quality?: Quality, crossPlatform?: boolean) =>
+    call<{
+      found: boolean;
+      trail: string[];
+      source?: {
+        quality: Quality;
+        format: string;
+        resolvedBy: string;
+        size?: number;
+        urlHost: string;
+        matchedFrom?: { platform: PlatformId; title: string; artists: string[]; score: number };
+      };
+    }>('POST', '/api/resolve/preview', { track, quality, crossPlatform }),
+
+  /* ---------------- 转码 ---------------- */
+
+  profiles: () =>
+    call<{ profiles: (ConvertProfile & { summary: string })[] }>('GET', '/api/convert/profiles'),
+
+  saveProfile: (profile: Partial<ConvertProfile>) =>
+    call<{ profile: ConvertProfile & { summary: string } }>('POST', '/api/convert/profiles', profile),
+
+  deleteProfile: (id: string) =>
+    call<{ removed: boolean }>('DELETE', `/api/convert/profiles/${encodeURIComponent(id)}`),
+
+  convert: (body: {
+    files: string[];
+    profileId: string;
+    outDir?: string;
+    name?: string;
+    onExisting?: 'skip' | 'overwrite' | 'rename';
+    deleteSource?: boolean;
+  }) => call<{ batchId: string; total: number }>('POST', '/api/convert', body),
+
+  convertFromTasks: (body: { profileId: string; batchId?: string; outDir?: string }) =>
+    call<{ batchId: string; total: number }>('POST', '/api/convert/from-tasks', body),
+
+  scanDir: (dir: string, depth = 2, limit = 2000) =>
+    call<{
+      dir: string;
+      truncated: boolean;
+      files: { path: string; name: string; ext: string; sizeBytes: number; modifiedAt: number }[];
+    }>('POST', '/api/convert/scan', { dir, depth, limit }),
+
+  probeFiles: (files: string[]) =>
+    call<{
+      info: Record<
+        string,
+        { durationMs: number; bitrateKbps: number; sampleRate: number; channels: number; codec: string; title?: string; artist?: string } | undefined
+      >;
+    }>('POST', '/api/convert/probe', { files }),
+
+  /* ---------------- 任务 ---------------- */
+
+  tasks: (filter: { kind?: 'download' | 'convert'; batchId?: string } = {}) =>
+    call<{
+      tasks: TaskItem[];
+      batches: Batch[];
+      queues: { download: { running: number; pending: number }; convert: { running: number; pending: number } };
+    }>('GET', `/api/tasks${qs(filter)}`),
+
+  cancelTask: (id: string) => call<{ canceled: boolean }>('POST', `/api/tasks/${encodeURIComponent(id)}/cancel`),
+
+  cancelBatch: (id: string) => call<{ canceled: number }>('POST', `/api/batches/${encodeURIComponent(id)}/cancel`),
+
+  cancelAll: (kind?: 'download' | 'convert') => call<{ canceled: number }>('POST', '/api/tasks/cancel-all', { kind }),
+
+  clearFinished: (kind?: 'download' | 'convert') =>
+    call<{ cleared: number }>('POST', '/api/tasks/clear-finished', { kind }),
+
+  retryFailed: (batchId?: string) =>
+    call<{ batchId: string; total: number }>('POST', '/api/tasks/retry-failed', { batchId }),
+
+  /* ---------------- 设置 ---------------- */
+
+  settings: () => call<AppSettings>('GET', '/api/settings'),
+
+  patchSettings: (patch: Partial<AppSettings>) =>
+    call<{ settings: AppSettings; saved: boolean }>('PATCH', '/api/settings', patch),
+
+  clearCache: () => call<{ cleared: boolean }>('POST', '/api/settings/clear-cache'),
+
+  /* ---------------- 音源插件 ---------------- */
+
+  plugins: () =>
+    call<{
+      plugins: SourcePlugin[];
+      templates: { name: string; description: string; preset: Omit<SourcePlugin, 'id'> }[];
+    }>('GET', '/api/plugins'),
+
+  savePlugin: (plugin: Partial<SourcePlugin>) =>
+    call<{ plugin: SourcePlugin }>('POST', '/api/plugins', plugin),
+
+  deletePlugin: (id: string) => call<{ removed: boolean }>('DELETE', `/api/plugins/${encodeURIComponent(id)}`),
+
+  testPlugin: (id: string, quality?: Quality) =>
+    call<{
+      ok: boolean;
+      message: string;
+      latencyMs: number;
+      sample: { platform: PlatformId; id: string; title: string; artists: string[] };
+    }>('POST', `/api/plugins/${encodeURIComponent(id)}/test`, { quality }),
+};

@@ -1,0 +1,545 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { Playlist, PlaylistSummary, Quality, Track } from '@fm/shared';
+import { PLATFORMS, QUALITY_ORDER, trackKey } from '@fm/shared';
+import { api, ApiError } from '../lib/api.ts';
+import { useApp } from '../lib/app-context.tsx';
+import {
+  Button,
+  Card,
+  Chip,
+  Empty,
+  ErrorNote,
+  IconButton,
+  Input,
+  Loading,
+  Modal,
+  Select,
+  SkeletonRows,
+  Tag,
+  Toggle,
+  useToast,
+  cx,
+} from '../ui/base.tsx';
+import {
+  IconDownload,
+  IconExport,
+  IconLibrary,
+  IconRefresh,
+  IconSearch,
+  IconTrash,
+} from '../ui/icons.tsx';
+import { SelectionBar, TrackList } from '../ui/TrackList.tsx';
+import { InspectDialog } from './InspectDialog.tsx';
+
+/**
+ * 歌单库。左边列表、右边详情的两栏布局。
+ *
+ * 「导入后一键下载全部」就落在这里：选中歌单 → 调下载参数 → 开始。
+ */
+
+type StoredSummary = PlaylistSummary & {
+  savedAt: number;
+  updatedAt: number;
+  sourceKind: string;
+  localKey: string;
+};
+
+export function LibraryView({
+  refreshToken,
+  onOpenDock,
+}: {
+  /** 外部导入完成后加一，触发列表刷新 */
+  refreshToken: number;
+  onOpenDock: () => void;
+}): React.ReactElement {
+  const { profiles, settings } = useApp();
+  const toast = useToast();
+
+  const [list, setList] = useState<StoredSummary[]>([]);
+  const [listLoading, setListLoading] = useState(true);
+  const [activeKey, setActiveKey] = useState<string | null>(null);
+  const [detail, setDetail] = useState<Playlist | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+  const [filter, setFilter] = useState('');
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [inspecting, setInspecting] = useState<Track | null>(null);
+  const [downloadOpen, setDownloadOpen] = useState(false);
+  const [working, setWorking] = useState(false);
+
+  /* ---------------- 列表 ---------------- */
+
+  const loadList = useCallback(async () => {
+    setListLoading(true);
+    try {
+      const res = await api.listPlaylists();
+      setList(res.playlists);
+      // 首次进来自动选中最近更新的那个，少一次点击
+      setActiveKey((prev) => prev ?? res.playlists[0]?.localKey ?? null);
+    } catch (err) {
+      setError(err instanceof ApiError ? err : new ApiError('UNKNOWN', String(err), 0));
+    } finally {
+      setListLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadList();
+  }, [loadList, refreshToken]);
+
+  /* ---------------- 详情 ---------------- */
+
+  useEffect(() => {
+    if (!activeKey) {
+      setDetail(null);
+      return;
+    }
+    let alive = true;
+    setDetailLoading(true);
+    setSelected(new Set());
+
+    void api
+      .getPlaylist(activeKey)
+      .then((p) => {
+        if (alive) setDetail(p);
+      })
+      .catch((err: unknown) => {
+        if (alive) setError(err instanceof ApiError ? err : new ApiError('UNKNOWN', String(err), 0));
+      })
+      .finally(() => {
+        if (alive) setDetailLoading(false);
+      });
+
+    return () => {
+      alive = false;
+    };
+  }, [activeKey]);
+
+  const filteredList = useMemo(() => {
+    const q = filter.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter(
+      (p) => p.name.toLowerCase().includes(q) || (p.creator ?? '').toLowerCase().includes(q),
+    );
+  }, [list, filter]);
+
+  const filteredTracks = detail?.tracks ?? [];
+  const selectedTracks = useMemo(
+    () => filteredTracks.filter((t) => selected.has(trackKey(t))),
+    [filteredTracks, selected],
+  );
+
+  /* ---------------- 操作 ---------------- */
+
+  const doDelete = async (key: string, name: string): Promise<void> => {
+    if (!window.confirm(`删除歌单「${name}」？\n\n只是从本地歌单库移除，已经下载的文件不受影响。`)) return;
+    try {
+      await api.deletePlaylist(key);
+      toast.ok('已删除');
+      if (activeKey === key) setActiveKey(null);
+      await loadList();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : '删除失败');
+    }
+  };
+
+  const doRefresh = async (key: string): Promise<void> => {
+    setWorking(true);
+    try {
+      const res = await api.refreshPlaylist(key);
+      setDetail(res.playlist);
+      toast.ok(
+        '已回源刷新',
+        res.added > 0 ? `新增 ${res.added} 首` : res.added < 0 ? `少了 ${-res.added} 首` : '内容没有变化',
+      );
+      await loadList();
+    } catch (err) {
+      const e = err instanceof ApiError ? err : null;
+      toast.error(e?.message ?? '刷新失败', e?.hint);
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  const doRemoveTracks = async (): Promise<void> => {
+    if (!activeKey || !selectedTracks.length) return;
+    try {
+      const updated = await api.removeTracks(activeKey, selectedTracks.map((t) => trackKey(t)));
+      setDetail(updated);
+      setSelected(new Set());
+      toast.ok(`从歌单里移除 ${selectedTracks.length} 首`);
+      await loadList();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : '移除失败');
+    }
+  };
+
+  /* ---------------- 渲染 ---------------- */
+
+  return (
+    <div className="flex h-full min-h-0 gap-3">
+      {/* 左：歌单列表 */}
+      <div className="flex w-60 shrink-0 flex-col gap-2">
+        <Input
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+          placeholder="筛选歌单"
+          leading={<IconSearch size={14} />}
+          aria-label="筛选歌单"
+        />
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          {listLoading ? (
+            <SkeletonRows rows={5} />
+          ) : filteredList.length === 0 ? (
+            <div className="text-faint px-2 py-8 text-center text-[12px] leading-relaxed">
+              {list.length === 0 ? '还没有歌单。去「导入」页粘贴一个链接。' : '没有匹配的歌单'}
+            </div>
+          ) : (
+            <div className="space-y-0.5">
+              {filteredList.map((p) => {
+                const meta = PLATFORMS[p.platform];
+                const active = activeKey === p.localKey;
+                return (
+                  <button
+                    key={p.localKey}
+                    type="button"
+                    onClick={() => setActiveKey(p.localKey)}
+                    className={cx(
+                      'glass-row group flex w-full items-center gap-2.5 rounded-[10px] px-2 py-2 text-left',
+                      active && 'selected-mark',
+                    )}
+                    style={active ? { background: 'var(--glass-bg)' } : undefined}
+                  >
+                    {p.cover ? (
+                      <img
+                        src={p.cover}
+                        alt=""
+                        loading="lazy"
+                        referrerPolicy="no-referrer"
+                        className="size-8 shrink-0 rounded-[7px] object-cover"
+                      />
+                    ) : (
+                      <span
+                        className="flex size-8 shrink-0 items-center justify-center rounded-[7px] text-[11px] font-semibold"
+                        style={{
+                          background: `color-mix(in srgb, ${meta.color} 18%, transparent)`,
+                          color: `color-mix(in srgb, ${meta.color} 70%, white)`,
+                        }}
+                      >
+                        {p.name.slice(0, 1)}
+                      </span>
+                    )}
+                    <span className="min-w-0 flex-1">
+                      <span className="truncate-1 block text-[12.5px]">{p.name}</span>
+                      <span className="text-faint mt-0.5 flex items-center gap-1.5 text-[11px]">
+                        <Tag color={meta.color}>{meta.short}</Tag>
+                        {p.trackCount ?? 0} 首
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* 右：详情 */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {error ? (
+          <div className="pb-3">
+            <ErrorNote error={error} onDismiss={() => setError(null)} />
+          </div>
+        ) : null}
+
+        {!activeKey ? (
+          <Empty
+            icon={<IconLibrary size={30} />}
+            title="选一个歌单"
+            hint="左边点开任意歌单，就能勾选曲目、一键下载全部，或者导出成 M3U / CSV。"
+          />
+        ) : detailLoading ? (
+          <Loading label="读取歌单" />
+        ) : !detail ? (
+          <Empty title="读不到这个歌单" />
+        ) : (
+          <>
+            {/* 头部 */}
+            <Card className="mb-3 shrink-0">
+              <div className="flex flex-wrap items-start gap-3">
+                {detail.cover ? (
+                  <img
+                    src={detail.cover}
+                    alt=""
+                    referrerPolicy="no-referrer"
+                    className="size-16 shrink-0 rounded-[11px] object-cover"
+                  />
+                ) : null}
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <h2 className="truncate-1 text-[15px] font-semibold">{detail.name}</h2>
+                    <Tag color={PLATFORMS[detail.platform].color}>{PLATFORMS[detail.platform].name}</Tag>
+                  </div>
+                  <div className="text-faint mt-1 text-[11.5px]">
+                    {detail.tracks.length} 首
+                    {detail.creator ? ` · ${detail.creator}` : ''}
+                    {detail.tracks.filter((t) => t.vip).length
+                      ? ` · ${detail.tracks.filter((t) => t.vip).length} 首需会员`
+                      : ''}
+                    {detail.tracks.filter((t) => t.unavailable).length
+                      ? ` · ${detail.tracks.filter((t) => t.unavailable).length} 首无版权`
+                      : ''}
+                  </div>
+                  {detail.description ? (
+                    <p className="text-faint mt-1.5 line-clamp-2 text-[11.5px] leading-relaxed">
+                      {detail.description}
+                    </p>
+                  ) : null}
+                </div>
+
+                <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                  <Button
+                    variant="primary"
+                    icon={<IconDownload size={14} />}
+                    onClick={() => setDownloadOpen(true)}
+                  >
+                    下载全部
+                  </Button>
+                  <IconButton
+                    label="回源刷新"
+                    loading={working}
+                    disabled={detail.platform === 'local'}
+                    onClick={() => void doRefresh(activeKey)}
+                  >
+                    <IconRefresh size={15} />
+                  </IconButton>
+                  <ExportMenu localKey={activeKey} />
+                  <IconButton
+                    label="删除歌单"
+                    onClick={() => void doDelete(activeKey, detail.name)}
+                  >
+                    <IconTrash size={15} />
+                  </IconButton>
+                </div>
+              </div>
+            </Card>
+
+            {/* 曲目 */}
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              <SelectionBar
+                total={detail.tracks.length}
+                selected={selected.size}
+                onSelectAll={() => setSelected(new Set(detail.tracks.map((t) => trackKey(t))))}
+                onClear={() => setSelected(new Set())}
+                actions={
+                  <>
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      icon={<IconDownload size={13} />}
+                      onClick={() => setDownloadOpen(true)}
+                    >
+                      下载选中
+                    </Button>
+                    <Button size="sm" variant="danger" onClick={() => void doRemoveTracks()}>
+                      从歌单移除
+                    </Button>
+                  </>
+                }
+              />
+              <TrackList
+                tracks={detail.tracks}
+                selected={selected}
+                onSelectedChange={setSelected}
+                onInspect={setInspecting}
+                showPlatform={detail.platform === 'local'}
+              />
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* 下载参数确认 */}
+      {detail && activeKey ? (
+        <DownloadDialog
+          open={downloadOpen}
+          onClose={() => setDownloadOpen(false)}
+          playlist={detail}
+          localKey={activeKey}
+          selectedKeys={selected.size ? [...selected] : null}
+          profiles={profiles}
+          defaultQuality={settings?.preferredQuality ?? '320k'}
+          defaultConvertId={settings?.autoConvertProfileId ?? null}
+          onStarted={() => {
+            setDownloadOpen(false);
+            onOpenDock();
+          }}
+        />
+      ) : null}
+
+      <InspectDialog track={inspecting} onClose={() => setInspecting(null)} />
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ *
+ * 导出
+ * ------------------------------------------------------------------ */
+
+function ExportMenu({ localKey }: { localKey: string }): React.ReactElement {
+  const [open, setOpen] = useState(false);
+
+  const formats: { id: 'json' | 'csv' | 'm3u' | 'txt'; label: string; hint: string }[] = [
+    { id: 'm3u', label: 'M3U 播放列表', hint: '车机、Foobar、VLC 都认' },
+    { id: 'csv', label: 'CSV 表格', hint: 'Excel 直接打开，带 BOM 不乱码' },
+    { id: 'json', label: 'JSON', hint: '完整数据，可以再导回来' },
+    { id: 'txt', label: '纯文本', hint: '每行「歌手 - 歌名」' },
+  ];
+
+  return (
+    <>
+      <IconButton label="导出" onClick={() => setOpen(true)}>
+        <IconExport size={15} />
+      </IconButton>
+      <Modal open={open} onClose={() => setOpen(false)} title="导出歌单">
+        <div className="space-y-1.5">
+          {formats.map((f) => (
+            <a
+              key={f.id}
+              href={api.exportUrl(localKey, f.id)}
+              download
+              onClick={() => setOpen(false)}
+              className="glass-row flex items-center justify-between gap-3 rounded-[11px] px-3 py-2.5"
+            >
+              <span>
+                <span className="block text-[13px]">{f.label}</span>
+                <span className="text-faint text-[11.5px]">{f.hint}</span>
+              </span>
+              <IconExport size={15} />
+            </a>
+          ))}
+        </div>
+      </Modal>
+    </>
+  );
+}
+
+/* ------------------------------------------------------------------ *
+ * 下载参数
+ * ------------------------------------------------------------------ */
+
+function DownloadDialog({
+  open,
+  onClose,
+  playlist,
+  localKey,
+  selectedKeys,
+  profiles,
+  defaultQuality,
+  defaultConvertId,
+  onStarted,
+}: {
+  open: boolean;
+  onClose: () => void;
+  playlist: Playlist;
+  localKey: string;
+  selectedKeys: string[] | null;
+  profiles: { id: string; name: string }[];
+  defaultQuality: Quality;
+  defaultConvertId: string | null;
+  onStarted: () => void;
+}): React.ReactElement {
+  const toast = useToast();
+  const [quality, setQuality] = useState<Quality>(defaultQuality);
+  const [crossPlatform, setCrossPlatform] = useState(true);
+  const [skipUnavailable, setSkipUnavailable] = useState(true);
+  const [convertId, setConvertId] = useState<string>(defaultConvertId ?? '');
+  const [busy, setBusy] = useState(false);
+
+  const targetCount = selectedKeys
+    ? selectedKeys.length
+    : skipUnavailable
+      ? playlist.tracks.filter((t) => !t.unavailable).length
+      : playlist.tracks.length;
+
+  const start = async (): Promise<void> => {
+    setBusy(true);
+    try {
+      const res = await api.downloadPlaylist(localKey, {
+        quality,
+        crossPlatform,
+        skipUnavailable,
+        autoConvertProfileId: convertId || null,
+        ...(selectedKeys ? { trackKeys: selectedKeys } : {}),
+      });
+      toast.ok(`已加入下载队列`, `${res.total} 首，进度看底部任务条`);
+      onStarted();
+    } catch (err) {
+      const e = err instanceof ApiError ? err : null;
+      toast.error(e?.message ?? '加入队列失败', e?.hint);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={selectedKeys ? `下载选中的 ${selectedKeys.length} 首` : `下载「${playlist.name}」`}
+      footer={
+        <>
+          <Button onClick={onClose}>取消</Button>
+          <Button variant="primary" loading={busy} disabled={targetCount === 0} onClick={() => void start()}>
+            开始下载 {targetCount} 首
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-1">
+        <div className="mb-3">
+          <div className="text-faint mb-2 text-[11.5px]">首选音质</div>
+          <div className="flex flex-wrap gap-1.5">
+            {QUALITY_ORDER.map((q) => (
+              <Chip key={q} active={quality === q} onClick={() => setQuality(q)}>
+                {q === 'flac' ? '无损' : q === 'hires' ? 'Hi-Res' : q}
+              </Chip>
+            ))}
+          </div>
+          <p className="text-faint mt-1.5 text-[11px] leading-relaxed">
+            拿不到这个档位会自动往下降，不会因为选高了就直接失败。
+          </p>
+        </div>
+
+        <Toggle
+          checked={crossPlatform}
+          onChange={setCrossPlatform}
+          label="允许跨平台找音源"
+          hint="本平台拿不到时，去别的平台搜同一首歌。按标题、歌手、时长打分，分数不够不会下。"
+        />
+        <Toggle
+          checked={skipUnavailable}
+          onChange={setSkipUnavailable}
+          label="跳过标记为无版权的曲目"
+          hint="这些歌在原平台已下架。关掉的话会尝试跨平台匹配，但成功率低。"
+        />
+
+        <div className="border-t pt-3 hairline">
+          <div className="text-faint mb-2 text-[11.5px]">下载完自动转码</div>
+          <Select
+            value={convertId}
+            onChange={setConvertId}
+            ariaLabel="自动转码预设"
+            options={[
+              { value: '', label: '不转码，保留原始格式' },
+              ...profiles.map((p) => ({ value: p.id, label: p.name })),
+            ]}
+          />
+          <p className="text-faint mt-1.5 text-[11px] leading-relaxed">
+            选了预设的话，每首下完会自动排一个转码任务，转好的放在转码输出目录。
+          </p>
+        </div>
+      </div>
+    </Modal>
+  );
+}
