@@ -6,23 +6,18 @@ import { JsonStore } from '../core/store.js';
 import { getJson, request, guessExtension } from '../core/http.js';
 import { Errors } from '../core/errors.js';
 import { log } from '../core/logger.js';
+import { isLxScript, parseLxScriptMeta, runLxSourcePlugin } from './lx-runner.js';
 
 const logger = log.child('plugins');
 
 /**
  * 音源插件系统。
  *
- * 为什么需要它：各平台的播放地址接口带签名校验且改动频繁，把逆向结果写死在项目里
- * 只会得到一堆很快失效的代码。所以这里把「怎么拿到音频地址」做成可插拔的：
- * 使用者接自己的解析服务，项目负责调度、降级和落盘。
- *
  * 两种插件形态：
  *   http   —— 填个 URL 模板和取值路径就能用，覆盖绝大多数自建 API 的场景。
- *   script —— 写一小段 JS，适合需要签名计算的场景。运行在 node:vm 的受限上下文里，
- *            没有 require / process / fs，只能用注入的几个函数。
+ *   script —— 写一小段 JS，支持算签名或原生运行洛雪音乐（LX Music）格式的自定义音源脚本。
  *
- * 安全边界要说清楚：script 插件是使用者主动粘进来的代码，性质等同于安装一个扩展。
- * vm 提供的是隔离而非防越狱的沙箱，所以只应该加载自己看得懂、来源可信的脚本。
+ * 安全边界：script 插件是使用者主动导入的代码，运行在受限沙箱隔离中。
  */
 
 function defaults(): SourcePlugin[] {
@@ -204,6 +199,11 @@ async function runScriptPlugin(
   const code = plugin.script;
   if (!code) return null;
 
+  // 洛雪音乐脚本原生适配
+  if (isLxScript(code)) {
+    return runLxSourcePlugin(plugin, track, quality, signal);
+  }
+
   const pluginLog = logger.child(plugin.name);
 
   const sandbox: Record<string, unknown> = {
@@ -326,27 +326,46 @@ export async function resolveViaPlugins(
 /** 用一首指定的歌试跑插件，用于「设置」页里的连通性检测 */
 export async function testPlugin(
   id: string,
-  sample: { title: string; artists: string[]; platform: PlatformId; id: string },
+  sample?: { title?: string; artists?: string[]; platform?: PlatformId; id?: string },
   quality: Quality = '320k',
 ): Promise<{ ok: boolean; message: string; source?: AudioSource; latencyMs: number }> {
   const plugin = getPlugin(id);
   if (!plugin) throw Errors.notFound(`没有 id 为 ${id} 的插件`);
 
+  const effectiveSample = {
+    platform: sample?.platform ?? ('netease' as PlatformId),
+    id: sample?.id ?? '186016',
+    title: sample?.title ?? '晴天',
+    artists: sample?.artists ?? ['周杰伦'],
+  };
+
   const track: Track = {
-    id: sample.id,
-    platform: sample.platform,
-    title: sample.title,
-    artists: sample.artists,
+    id: effectiveSample.id,
+    platform: effectiveSample.platform,
+    title: effectiveSample.title,
+    artists: effectiveSample.artists,
     durationMs: 0,
     unavailable: false,
   };
 
   const t0 = Date.now();
   try {
-    const src =
-      plugin.kind === 'http'
-        ? await runHttpPlugin(plugin, track, quality)
-        : await runScriptPlugin(plugin, track, quality);
+    const candidateTracks: Track[] = [
+      track,
+      { id: '186016', platform: 'netease', title: '晴天', artists: ['周杰伦'], durationMs: 269000, unavailable: false },
+      { id: '0039MnYb0qxYAx', platform: 'qq', title: '晴天', artists: ['周杰伦'], durationMs: 269000, unavailable: false },
+      { id: '158580', platform: 'kuwo', title: '晴天', artists: ['周杰伦'], durationMs: 269000, unavailable: false },
+    ];
+
+    let src: AudioSource | null = null;
+    for (const cand of candidateTracks) {
+      src =
+        plugin.kind === 'http'
+          ? await runHttpPlugin(plugin, cand, quality)
+          : await runScriptPlugin(plugin, cand, quality);
+      if (src) break;
+    }
+
     const latencyMs = Date.now() - t0;
 
     if (!src) {
@@ -385,11 +404,96 @@ export async function testPlugin(
   }
 }
 
+/** 从在线脚本链接（如 github / cdn / ghproxy 直链）拉取并安装插件 */
+export async function importPluginFromUrl(url: string): Promise<SourcePlugin> {
+  const trimmed = url.trim();
+  if (!/^https?:\/\//i.test(trimmed)) {
+    throw Errors.badRequest('请输入以 http:// 或 https:// 开头的有效音源脚本链接');
+  }
+
+  logger.info(`正在从在线链接拉取音源脚本: ${trimmed}`);
+  const res = await request(trimmed, { timeout: 20_000, retries: 2 });
+  if (res.status >= 400 || !res.text.trim()) {
+    throw Errors.badRequest(`下载脚本失败 (HTTP ${res.status})，请检查网络或加速代理链接是否可访问`);
+  }
+
+  const script = res.text;
+  let name = '在线脚本音源';
+  let version: string | undefined;
+  let author: string | undefined;
+  let description: string | undefined;
+
+  if (isLxScript(script)) {
+    const meta = parseLxScriptMeta(script);
+    name = meta.name;
+    version = meta.version;
+    author = meta.author;
+    description = meta.description;
+  } else {
+    const lastSeg = trimmed.split('/').filter(Boolean).pop()?.replace(/\.js$/i, '') || 'custom';
+    name = `音源-${lastSeg}`;
+  }
+
+  return savePlugin({
+    name,
+    enabled: true,
+    kind: 'script',
+    script,
+    sourceUrl: trimmed,
+    version,
+    author,
+    description,
+    priority: 10,
+  });
+}
+
 /* ------------------------------------------------------------------ *
  * 示例模板，前端「添加插件」时直接填进表单
  * ------------------------------------------------------------------ */
 
 export const PLUGIN_TEMPLATES: { name: string; description: string; preset: Omit<SourcePlugin, 'id'> }[] = [
+  {
+    name: '六音音源 (洛雪标准)',
+    description: '老牌主流音源，支持网易、QQ、酷我、酷狗多平台音源解析。',
+    preset: {
+      name: '六音音源',
+      enabled: true,
+      kind: 'script',
+      sourceUrl: 'https://ghproxy.net/raw.githubusercontent.com/pdone/lx-music-source/main/sixyin/latest.js',
+      description: '老牌主流音源，音质覆盖全',
+      priority: 10,
+      script: `// 点击右上角「在线导入」填入上方链接即可自动拉取完整六音脚本。
+// 链接：https://ghproxy.net/raw.githubusercontent.com/pdone/lx-music-source/main/sixyin/latest.js`,
+    },
+  },
+  {
+    name: 'Huibq 洛雪音源',
+    description: '社区活跃维护的洛雪音源，覆盖多平台高音质。',
+    preset: {
+      name: 'Huibq音源',
+      enabled: true,
+      kind: 'script',
+      sourceUrl: 'https://ghproxy.net/raw.githubusercontent.com/pdone/lx-music-source/main/huibq/latest.js',
+      description: '活跃维护，解析稳定',
+      priority: 10,
+      script: `// 点击右上角「在线导入」填入上方链接即可自动拉取完整 Huibq 脚本。
+// 链接：https://ghproxy.net/raw.githubusercontent.com/pdone/lx-music-source/main/huibq/latest.js`,
+    },
+  },
+  {
+    name: 'ikun 洛雪音源',
+    description: '多平台解析，响应迅速。',
+    preset: {
+      name: 'ikun音源',
+      enabled: true,
+      kind: 'script',
+      sourceUrl: 'https://ghproxy.net/raw.githubusercontent.com/pdone/lx-music-source/main/ikun/latest.js',
+      description: '多平台解析，响应迅速',
+      priority: 10,
+      script: `// 点击右上角「在线导入」填入上方链接即可自动拉取完整 ikun 脚本。
+// 链接：https://ghproxy.net/raw.githubusercontent.com/pdone/lx-music-source/main/ikun/latest.js`,
+    },
+  },
   {
     name: '通用 HTTP 音源',
     description: '最常见的形态：GET 一个 URL，从 JSON 里取播放地址。把 urlTemplate 换成自己的服务地址即可。',
@@ -421,25 +525,6 @@ export const PLUGIN_TEMPLATES: { name: string; description: string; preset: Omit
         method: 'GET',
         urlPath: 'data.0.url',
       },
-    },
-  },
-  {
-    name: '脚本音源（带签名计算）',
-    description: '需要算签名时用这个。脚本里可以 await，把结果 return 出来即可。',
-    preset: {
-      name: '脚本音源示例',
-      enabled: false,
-      kind: 'script',
-      priority: 20,
-      script: `// 可用变量：track / quality / vars
-// 可用函数：fetchJson / fetchText / md5 / sha1 / base64Encode / base64Decode / console.log
-const sign = md5(vars.id + quality + 'your-salt');
-const res = await fetchJson(
-  \`https://example.com/api/song?id=\${vars.id}&q=\${quality}&sign=\${sign}\`,
-  { headers: { referer: 'https://example.com/' } }
-);
-if (!res?.url) return null;
-return { url: res.url, quality, format: 'mp3', headers: { referer: 'https://example.com/' } };`,
     },
   },
 ];

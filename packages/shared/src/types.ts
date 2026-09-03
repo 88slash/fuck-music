@@ -273,6 +273,14 @@ export interface SourcePlugin {
   name: string;
   enabled: boolean;
   kind: 'http' | 'script';
+  /** 插件描述或备注 */
+  description?: string;
+  /** 插件版本 */
+  version?: string;
+  /** 插件作者 */
+  author?: string;
+  /** 在线导入来源地址（用于记录和后续一键更新） */
+  sourceUrl?: string;
   /** 支持的平台，留空表示全部 */
   platforms?: PlatformId[];
   /** 优先级，数字越小越先尝试 */

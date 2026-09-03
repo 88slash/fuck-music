@@ -16,6 +16,15 @@ import { wireAutoConvert } from './audio/service.js';
 import { flushLibrary } from './features/library.js';
 import { getFfmpeg } from './audio/ffmpeg.js';
 
+// 全局捕获未处理的异常，确保任何第三方插件的网络断连或未捕获 Promise 不会导致主服务崩溃
+process.on('unhandledRejection', (reason) => {
+  log.warn('捕获到未处理的异步异常 (已隔离，服务保持运行):', reason instanceof Error ? reason.message : String(reason));
+});
+
+process.on('uncaughtException', (err) => {
+  log.error('捕获到未捕获的全局异常 (已隔离，服务保持运行):', err.message);
+});
+
 const HOST = process.env.FM_HOST ?? '127.0.0.1';
 const PORT = Number(process.env.FM_PORT ?? 5178);
 

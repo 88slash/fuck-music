@@ -332,6 +332,9 @@ export const api = {
   savePlugin: (plugin: Partial<SourcePlugin>) =>
     call<{ plugin: SourcePlugin }>('POST', '/api/plugins', plugin),
 
+  importPluginFromUrl: (url: string) =>
+    call<{ plugin: SourcePlugin }>('POST', '/api/plugins/import-url', { url }),
+
   deletePlugin: (id: string) => call<{ removed: boolean }>('DELETE', `/api/plugins/${encodeURIComponent(id)}`),
 
   testPlugin: (id: string, quality?: Quality) =>

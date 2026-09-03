@@ -18,6 +18,7 @@ import {
   listPlugins,
   savePlugin,
   testPlugin,
+  importPluginFromUrl,
   PLUGIN_TEMPLATES,
 } from '../features/plugins.js';
 
@@ -144,6 +145,10 @@ export function registerSettingsRoutes(app: FastifyInstance): void {
           name: z.string().trim().min(1).max(60),
           enabled: z.boolean().default(true),
           kind: z.enum(['http', 'script']),
+          description: z.string().optional(),
+          version: z.string().optional(),
+          author: z.string().optional(),
+          sourceUrl: z.string().optional(),
           platforms: z.array(z.enum(platformIds)).optional(),
           priority: z.number().int().min(0).max(999).default(10),
           http: z
@@ -157,11 +162,21 @@ export function registerSettingsRoutes(app: FastifyInstance): void {
               qualityMap: z.record(z.string(), z.enum(QUALITY_ORDER as [Quality, ...Quality[]])).optional(),
             })
             .optional(),
-          script: z.string().max(64 * 1024, '脚本太长了，控制在 64KB 以内').optional(),
+          script: z.string().max(2 * 1024 * 1024, '脚本太长了，控制在 2MB 以内').optional(),
         }),
         req.body,
       );
       return { plugin: savePlugin(body) };
+    }),
+  );
+
+  /** 从在线脚本链接（如 github / cdn / ghproxy 直链）拉取并安装插件 */
+  app.post(
+    '/api/plugins/import-url',
+    handler(async (req) => {
+      const { url } = parse(z.object({ url: z.string().trim().min(1) }), req.body);
+      const plugin = await importPluginFromUrl(url);
+      return { plugin };
     }),
   );
 

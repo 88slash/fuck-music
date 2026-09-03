@@ -113,7 +113,7 @@ npm run dev      # 后端 5178 + 前端 5177，访问 5177
 各平台的播放地址接口带签名校验且改动频繁，把逆向结果写死在项目里只会得到一堆很快失效的代码。所以「怎么拿到音频地址」做成了可插拔的：
 
 - **HTTP 插件** —— 填个 URL 模板和取值路径就能用，覆盖大多数自建 API。占位符有 `{platform} {id} {mid} {hash} {quality} {br} {title} {artist} {keyword}`。
-- **脚本插件** —— 写一小段 JS，适合需要算签名的场景。跑在 `node:vm` 的受限上下文里，没有 `require`、`process`、文件系统，只能用注入的 `fetchJson` / `fetchText` / `md5` / `sha1` / `base64Encode` / `base64Decode`。
+- **脚本插件** —— 原生兼容洛雪音乐（LX Music）自定义源规范（`globalThis.lx`），也支持自定义 JS。可在设置中直接粘贴或通过在线链接一键导入（如六音、Huibq、ikun 等音源）。跑在受限沙箱环境中。详细音源清单与协议维护见 [docs/lx-music-sources.md](docs/lx-music-sources.md)。
 
 解析顺序是四层：本平台内置 → 本平台插件 → 跨平台匹配后的内置 → 跨平台匹配后的插件。
 

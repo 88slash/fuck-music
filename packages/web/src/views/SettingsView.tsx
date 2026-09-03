@@ -20,7 +20,7 @@ import {
   useToast,
   cx,
 } from '../ui/base.tsx';
-import { IconFolder, IconPlugin, IconPlus, IconTrash } from '../ui/icons.tsx';
+import { IconFolder, IconImport, IconPlugin, IconPlus, IconRefresh, IconTrash } from '../ui/icons.tsx';
 
 /**
  * 设置页。
@@ -538,6 +538,8 @@ function PluginSection(): React.ReactElement {
   const [editorOpen, setEditorOpen] = useState(false);
   const [editing, setEditing] = useState<SourcePlugin | null>(null);
   const [testing, setTesting] = useState<string | null>(null);
+  const [importUrlOpen, setImportUrlOpen] = useState(false);
+  const [updatingId, setUpdatingId] = useState<string | null>(null);
 
   const load = async (): Promise<void> => {
     const res = await api.plugins().catch(() => null);
@@ -571,21 +573,45 @@ function PluginSection(): React.ReactElement {
     await load();
   };
 
+  const updateFromUrl = async (p: SourcePlugin): Promise<void> => {
+    if (!p.sourceUrl) return;
+    setUpdatingId(p.id);
+    try {
+      await api.importPluginFromUrl(p.sourceUrl);
+      toast.ok('更新完成', `已重新拉取「${p.name}」`);
+      await load();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : '更新失败');
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
   return (
-    <Card>
-      <SectionTitle
-        hint="内置解析拿不到音源时会走这里。项目本身不附带任何音源，插件由你自己提供，用途和合规性也由你负责。"
+    <>
+      <Card>
+        <SectionTitle
+          hint="内置解析拿不到音源时会走这里。原生兼容洛雪音乐（LX Music）自定义源脚本，支持在线一键导入或手动添加。"
         action={
-          <IconButton
-            size="sm"
-            label="添加插件"
-            onClick={() => {
-              setEditing(null);
-              setEditorOpen(true);
-            }}
-          >
-            <IconPlus size={14} />
-          </IconButton>
+          <div className="flex items-center gap-1.5">
+            <Button
+              size="sm"
+              onClick={() => setImportUrlOpen(true)}
+            >
+              <IconImport size={13} />
+              <span>在线导入</span>
+            </Button>
+            <IconButton
+              size="sm"
+              label="添加插件"
+              onClick={() => {
+                setEditing(null);
+                setEditorOpen(true);
+              }}
+            >
+              <IconPlus size={14} />
+            </IconButton>
+          </div>
         }
       >
         音源插件
@@ -593,8 +619,8 @@ function PluginSection(): React.ReactElement {
 
       {plugins.length === 0 ? (
         <div className="text-faint px-1 py-3 text-[12px] leading-relaxed">
-          还没有插件。酷狗、QQ 音乐这类平台的音频接口带签名校验，内置逻辑拿不到，
-          配一个自己的解析服务就能补上。点右上角添加，里面有几个现成模板。
+          还没有音源插件。支持一键在线导入网络上的洛雪音乐（LX Music）自定义源（如六音、Huibq、ikun等），
+          或通过自建 HTTP 服务扩展解析。点上方「在线导入」即可粘贴音源链接使用。
         </div>
       ) : (
         <div className="space-y-1">
@@ -613,12 +639,14 @@ function PluginSection(): React.ReactElement {
               />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5">
-                  <span className="truncate-1 text-[12.5px]">{p.name}</span>
+                  <span className="truncate-1 text-[12.5px] font-medium">{p.name}</span>
+                  {p.version ? <Tag>{p.version.startsWith('v') ? p.version : `v${p.version}`}</Tag> : null}
                   <Tag>{p.kind === 'http' ? 'HTTP' : '脚本'}</Tag>
                   <Tag>优先级 {p.priority}</Tag>
                   {!p.enabled ? <Tag color="var(--text-tertiary)">已停用</Tag> : null}
                 </div>
                 <div className="text-faint mt-0.5 text-[11px]">
+                  {p.author ? `作者 @${p.author} · ` : ''}
                   {p.platforms?.length
                     ? p.platforms.map((x) => PLATFORMS[x].short).join('、')
                     : '所有平台'}
@@ -630,6 +658,16 @@ function PluginSection(): React.ReactElement {
               <Button size="sm" loading={testing === p.id} onClick={() => void test(p.id)}>
                 测试
               </Button>
+              {p.sourceUrl ? (
+                <IconButton
+                  size="sm"
+                  label="从源链接更新"
+                  loading={updatingId === p.id}
+                  onClick={() => void updateFromUrl(p)}
+                >
+                  <IconRefresh size={13} />
+                </IconButton>
+              ) : null}
               <IconButton
                 size="sm"
                 label="编辑"
@@ -648,6 +686,8 @@ function PluginSection(): React.ReactElement {
         </div>
       )}
 
+      </Card>
+
       <PluginEditor
         open={editorOpen}
         initial={editing}
@@ -658,7 +698,256 @@ function PluginSection(): React.ReactElement {
           void load();
         }}
       />
-    </Card>
+
+      <ImportUrlModal
+        open={importUrlOpen}
+        onClose={() => setImportUrlOpen(false)}
+        onSuccess={() => {
+          setImportUrlOpen(false);
+          void load();
+        }}
+      />
+    </>
+  );
+}
+
+function ImportUrlModal({
+  open,
+  onClose,
+  onSuccess,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onSuccess: () => void;
+}): React.ReactElement {
+  const toast = useToast();
+  const [proxyPrefix, setProxyPrefix] = useState('https://ghproxy.net/');
+  const [selectedSourceId, setSelectedSourceId] = useState('huibq');
+  const [url, setUrl] = useState(
+    'https://ghproxy.net/raw.githubusercontent.com/pdone/lx-music-source/main/huibq/latest.js',
+  );
+  const [busy, setBusy] = useState(false);
+
+  const sources = [
+    {
+      id: 'huibq',
+      name: 'Huibq音源 (推荐)',
+      file: 'huibq/latest.js',
+      path: 'raw.githubusercontent.com/pdone/lx-music-source/main/huibq/latest.js',
+      desc: '推荐 · 持续活跃维护，多平台极速解析',
+    },
+    {
+      id: 'sixyin',
+      name: '六音音源',
+      file: 'sixyin/latest.js',
+      path: 'raw.githubusercontent.com/pdone/lx-music-source/main/sixyin/latest.js',
+      desc: '老牌音源，接口视其远程服务器可用性',
+    },
+    {
+      id: 'ikun',
+      name: 'ikun音源',
+      file: 'ikun/latest.js',
+      path: 'raw.githubusercontent.com/pdone/lx-music-source/main/ikun/latest.js',
+      desc: '备用 · 响应快，支持高码率解析',
+    },
+    {
+      id: 'juhe',
+      name: '聚合API音源',
+      file: 'juhe/latest.js',
+      path: 'raw.githubusercontent.com/pdone/lx-music-source/main/juhe/latest.js',
+      desc: '备用 · 多线路容灾备份',
+    },
+  ];
+
+  const proxyOptions = [
+    { label: 'ghproxy.net (推荐加速)', value: 'https://ghproxy.net/' },
+    { label: 'ghproxy.cn (备用加速 1)', value: 'https://ghproxy.cn/' },
+    { label: 'ghp.ci (备用加速 2)', value: 'https://ghp.ci/' },
+    { label: 'GitHub 原始链接 (免代理)', value: 'https://' },
+  ];
+
+  // 切换音源或切换加速镜像时重新组装 URL
+  const applyPreset = (sourceId: string, proxy: string = proxyPrefix) => {
+    setSelectedSourceId(sourceId);
+    setProxyPrefix(proxy);
+    const item = sources.find((s) => s.id === sourceId);
+    if (item) {
+      setUrl(`${proxy}${item.path}`);
+    }
+  };
+
+  const handleImport = async (targetUrl?: string): Promise<void> => {
+    const raw = (targetUrl ?? url).trim();
+    if (!raw) return;
+    setBusy(true);
+    try {
+      let pluginName = '';
+      try {
+        const res = await api.importPluginFromUrl(raw);
+        pluginName = res.plugin.name;
+      } catch (err) {
+        const msg = (err as Error).message || '';
+        // 若后端为未重启的旧进程，尝试前端直接拉取兜底保存
+        if (msg.includes('没有这个接口') || msg.includes('404')) {
+          const resp = await fetch(raw);
+          if (!resp.ok) {
+            throw new Error(`无法拉取脚本 (HTTP ${resp.status})，后端服务也需重启加载新接口`);
+          }
+          const text = await resp.text();
+          const nameMatch = /@name\s+([^\r\n*]+)/.exec(text);
+          const verMatch = /@version\s+([^\r\n*]+)/.exec(text);
+          const authorMatch = /@author\s+([^\r\n*]+)/.exec(text);
+          const descMatch = /@description\s+([^\r\n*]+)/.exec(text);
+          const lastSeg = raw.split('/').filter(Boolean).pop()?.replace(/\.js$/i, '') || 'custom';
+
+          const res = await api.savePlugin({
+            name: nameMatch?.[1]?.trim() || `音源-${lastSeg}`,
+            enabled: true,
+            kind: 'script',
+            script: text,
+            sourceUrl: raw,
+            version: verMatch?.[1]?.trim(),
+            author: authorMatch?.[1]?.trim(),
+            description: descMatch?.[1]?.trim(),
+            priority: 10,
+          });
+          pluginName = res.plugin.name;
+        } else {
+          throw err;
+        }
+      }
+
+      toast.ok('导入成功', `已添加「${pluginName}」音源插件`);
+      onSuccess();
+    } catch (err) {
+      const e = err instanceof ApiError ? err : null;
+      toast.error('导入失败', e?.message ?? (err as Error).message ?? '无法拉取此脚本');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // 根据当前输入的 URL 判断当前是哪个源
+  const currentSource = sources.find((s) => url.includes(s.file));
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="在线导入音源脚本"
+      footer={
+        <>
+          <Button onClick={onClose}>取消</Button>
+          <Button
+            variant="primary"
+            loading={busy}
+            disabled={!url.trim()}
+            onClick={() => void handleImport()}
+          >
+            开始导入
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3.5">
+        <div className="text-faint text-[12px] leading-relaxed">
+          输入洛雪音乐（LX Music）格式的自定义音源脚本在线链接（通常以 <code>.js</code> 结尾）。系统会自动抓取脚本并在受限沙箱中运行。
+        </div>
+
+        <div>
+          <div className="text-faint mb-1.5 flex items-center justify-between text-[11.5px]">
+            <span>1. 选择常用音源</span>
+            {currentSource ? (
+              <span className="text-accent font-medium">
+                当前目标：{currentSource.file}
+              </span>
+            ) : (
+              <span className="text-faint">自定义链接</span>
+            )}
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            {sources.map((s) => {
+              const active = currentSource?.id === s.id;
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => applyPreset(s.id)}
+                  className={cx(
+                    'flex flex-col items-start rounded-[11px] border p-2.5 text-left transition-all duration-150',
+                    active
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                      : 'border-[var(--glass-border)] bg-[var(--panel-bg)] hover:border-[var(--glass-border-strong)]',
+                  )}
+                >
+                  <div className="flex w-full items-center justify-between">
+                    <span
+                      className={cx(
+                        'text-[12.5px] font-medium',
+                        active ? 'text-[var(--accent)]' : 'text-[var(--text-primary)]',
+                      )}
+                    >
+                      {s.name}
+                    </span>
+                    <span className="text-faint font-mono text-[10px]">
+                      {s.file.split('/')[0]}
+                    </span>
+                  </div>
+                  <span className="text-faint mt-1 truncate-1 text-[11px]">{s.desc}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div>
+          <div className="text-faint mb-1 text-[11.5px]">2. 加速线路（国内访问困难时可切换）</div>
+          <div className="flex flex-wrap gap-1.5">
+            {proxyOptions.map((opt) => (
+              <Chip
+                key={opt.value}
+                active={proxyPrefix === opt.value}
+                onClick={() => {
+                  applyPreset(selectedSourceId, opt.value);
+                }}
+              >
+                {opt.label}
+              </Chip>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <div className="text-faint mb-1.5 flex items-center justify-between text-[11.5px]">
+            <span>3. 完整音源脚本链接</span>
+            {url ? (
+              <button
+                type="button"
+                onClick={() => setUrl('')}
+                className="text-accent hover:underline text-[11px]"
+              >
+                清空
+              </button>
+            ) : null}
+          </div>
+          <Textarea
+            rows={3}
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            placeholder="https://ghproxy.net/raw.githubusercontent.com/.../latest.js"
+            className="break-all font-mono text-[11.5px]"
+            aria-label="音源在线链接"
+          />
+        </div>
+
+        <div
+          className="rounded-[11px] border px-3 py-2 text-[11.5px] leading-relaxed text-faint"
+          style={{ background: 'var(--panel-bg)' }}
+        >
+          提示：导入成功后，在插件列表点击「测试」可验证连通性。如果测试失败，可更换上方的加速线路重新导入。
+        </div>
+      </div>
+    </Modal>
   );
 }
 

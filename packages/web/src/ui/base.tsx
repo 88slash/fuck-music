@@ -12,6 +12,7 @@ import {
   type Ref,
   type TextareaHTMLAttributes,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { IconAlert, IconCheck, IconClose, IconInfo, IconSpinner } from './icons.tsx';
 
 /** 拼 className，跳过假值 */
@@ -565,7 +566,7 @@ export function Modal({
 
   if (!open) return null;
 
-  return (
+  return createPortal(
     <div
       className="animate-fade-in fixed inset-0 z-90 flex items-center justify-center p-4"
       style={{ background: 'rgb(0 0 0 / 0.45)', backdropFilter: 'blur(3px)' }}
@@ -577,7 +578,7 @@ export function Modal({
         aria-modal="true"
         aria-labelledby={titleId}
         className={cx(
-          'glass-strong animate-fade-up flex max-h-[85vh] w-full flex-col rounded-[20px]',
+          'glass-strong animate-fade-up flex max-h-[85vh] w-full flex-col overflow-hidden rounded-[20px]',
           wide ? 'max-w-2xl' : 'max-w-md',
         )}
         onClick={(e) => e.stopPropagation()}
@@ -595,7 +596,8 @@ export function Modal({
           <div className="flex items-center justify-end gap-2 border-t px-5 py-3.5 hairline">{footer}</div>
         ) : null}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
