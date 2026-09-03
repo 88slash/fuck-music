@@ -14,7 +14,7 @@ import {
   useToast,
   cx,
 } from '../ui/base.tsx';
-import { IconDownload, IconSearch } from '../ui/icons.tsx';
+import { IconClose, IconDownload, IconSearch } from '../ui/icons.tsx';
 import { SelectionBar, TrackList } from '../ui/TrackList.tsx';
 import { InspectDialog } from './InspectDialog.tsx';
 
@@ -167,93 +167,223 @@ export function SearchView({
     }
   };
 
+  const hasSearched = Boolean(searchedRef.current || loading || result !== null || error !== null);
+
+  const resetToCenter = useCallback(() => {
+    abortRef.current?.abort();
+    searchedRef.current = false;
+    setKeyword('');
+    setResult(null);
+    setError(null);
+    setSelected(new Set());
+    inputRef.current?.focus();
+  }, []);
+
   /* ---------------- 渲染 ---------------- */
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      {/* 搜索区 */}
-      <div className="shrink-0 space-y-3 pb-3">
-        <Input
-          ref={inputRef}
-          sizeVariant="lg"
-          value={keyword}
-          onChange={(e) => setKeyword(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') submit();
-            if (e.key === 'Escape') setKeyword('');
-          }}
-          placeholder={`在${meta.name}搜索歌名、歌手、专辑…`}
-          leading={<IconSearch size={17} />}
-          trailing={
-            keyword ? (
-              <Button size="sm" variant="primary" onClick={submit} loading={loading}>
-                搜索
-              </Button>
-            ) : null
-          }
-          aria-label="搜索"
-        />
+    <div className="relative flex h-full min-h-0 flex-col transition-all duration-300 ease-spring">
+      {!hasSearched ? (
+        /* ---------------- 状态 1: 未搜索时的居中 Hero 态 ---------------- */
+        <div className="flex flex-1 flex-col items-center justify-center -mt-10 pb-16 px-4 animate-scale-fade">
+          <div className="w-full max-w-2xl space-y-6">
+            {/* Hero 标题与说明 */}
+            <div className="text-center space-y-2 select-none">
+              <h1 className="text-[32px] sm:text-[38px] font-black tracking-tight bg-gradient-to-r from-[var(--text-primary)] via-[var(--accent)] to-[var(--text-primary)] bg-clip-text text-transparent">
+                想听什么？
+              </h1>
+              <p className="text-faint text-[13.5px]">
+                输入歌名、歌手或专辑，按回车全网检索并直接解析下载
+              </p>
+            </div>
 
-        {/* 平台切换 */}
-        <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5">
-          {platformOrder.map((id) => {
-            const m = platforms.find((p) => p.id === id) ?? PLATFORMS[id];
-            if (!m.canSearch) return null;
-            const needsSetup =
-              (id === 'spotify' && !health?.spotify.configured) ||
-              (id === 'youtube' && !health?.ytDlp.available);
-            return (
-              <Chip
-                key={id}
-                active={platform === id}
-                accent={m.color}
-                onClick={() => setPlatform(id)}
-                title={`${m.name} · ${AUDIO_SUPPORT_LABEL[m.audioSupport]}${needsSetup ? '（需要先在设置里配置）' : ''}\n${m.note ?? ''}`}
-              >
-                {m.short}
-                {needsSetup ? <span className="opacity-50">·</span> : null}
-              </Chip>
-            );
-          })}
-        </div>
-
-        {/* 类型切换 + 平台能力提示 */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex gap-1.5">
-            {meta.searchTypes.map((t) => (
-              <Chip key={t} active={type === t} onClick={() => setType(t)}>
-                {SEARCH_TYPE_LABEL[t]}
-              </Chip>
-            ))}
-          </div>
-          <div className="flex items-center gap-2">
-            <Tag
-              color={
-                meta.audioSupport === 'builtin'
-                  ? 'var(--ok)'
-                  : meta.audioSupport === 'cookie'
-                    ? 'var(--warn)'
-                    : 'var(--text-tertiary)'
+            {/* 居中超大搜索框 */}
+            <Input
+              ref={inputRef}
+              sizeVariant="xl"
+              glow={true}
+              value={keyword}
+              onChange={(e) => setKeyword(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') submit();
+                if (e.key === 'Escape') resetToCenter();
+              }}
+              placeholder={`在 ${meta.name} 搜索歌名、歌手、专辑…`}
+              leading={<IconSearch size={22} className="text-accent" />}
+              trailing={
+                <div className="flex items-center gap-1.5">
+                  {keyword ? (
+                    <button
+                      type="button"
+                      onClick={resetToCenter}
+                      title="清空并重置（Esc）"
+                      className="flex size-7 items-center justify-center rounded-full text-dim hover:text-normal hover:bg-[var(--glass-bg-hover)] transition-all cursor-pointer"
+                    >
+                      <IconClose size={14} />
+                    </button>
+                  ) : null}
+                  <Button
+                    size="md"
+                    variant="primary"
+                    onClick={submit}
+                    loading={loading}
+                    className="rounded-full px-5 font-semibold shadow-sm"
+                  >
+                    搜索
+                  </Button>
+                </div>
               }
-              title={meta.note}
-            >
-              {AUDIO_SUPPORT_LABEL[meta.audioSupport]}
-            </Tag>
-            {result ? (
-              <span className="text-faint tnum text-[11.5px]">
-                {result.total > 0 ? `约 ${result.total.toLocaleString('zh-CN')} 条` : '无结果'}
-              </span>
+              aria-label="搜索"
+            />
+
+            {/* 居中平台切换 */}
+            <div className="flex flex-wrap justify-center gap-2">
+              {platformOrder.map((id) => {
+                const m = platforms.find((p) => p.id === id) ?? PLATFORMS[id];
+                if (!m.canSearch) return null;
+                const needsSetup =
+                  (id === 'spotify' && !health?.spotify.configured) ||
+                  (id === 'youtube' && !health?.ytDlp.available);
+                return (
+                  <Chip
+                    key={id}
+                    active={platform === id}
+                    accent={m.color}
+                    onClick={() => setPlatform(id)}
+                    title={`${m.name} · ${AUDIO_SUPPORT_LABEL[m.audioSupport]}${needsSetup ? '（需要先在设置里配置）' : ''}\n${m.note ?? ''}`}
+                  >
+                    {m.short}
+                    {needsSetup ? <span className="opacity-50">·</span> : null}
+                  </Chip>
+                );
+              })}
+            </div>
+
+            {/* 居中类型切换 + 平台能力提示 */}
+            <div className="flex flex-wrap items-center justify-center gap-2.5 pt-0.5">
+              <div className="flex gap-1.5">
+                {meta.searchTypes.map((t) => (
+                  <Chip key={t} active={type === t} onClick={() => setType(t)}>
+                    {SEARCH_TYPE_LABEL[t]}
+                  </Chip>
+                ))}
+              </div>
+              <Tag
+                color={
+                  meta.audioSupport === 'builtin'
+                    ? 'var(--ok)'
+                    : meta.audioSupport === 'cookie'
+                      ? 'var(--warn)'
+                      : 'var(--text-tertiary)'
+                }
+                title={meta.note}
+              >
+                {AUDIO_SUPPORT_LABEL[meta.audioSupport]}
+              </Tag>
+            </div>
+
+            {meta.audioSupport !== 'builtin' ? (
+              <p className="text-faint text-center text-[11.5px] leading-relaxed">{meta.note}</p>
             ) : null}
           </div>
         </div>
+      ) : (
+        /* ---------------- 状态 2: 搜索后的顶部紧凑态 ---------------- */
+        <div className="shrink-0 space-y-3 pb-3 pt-0.5 animate-fade-in">
+          <Input
+            ref={inputRef}
+            sizeVariant="lg"
+            glow={true}
+            value={keyword}
+            onChange={(e) => setKeyword(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') submit();
+              if (e.key === 'Escape') resetToCenter();
+            }}
+            placeholder={`在${meta.name}搜索歌名、歌手、专辑…`}
+            leading={<IconSearch size={18} className="text-accent" />}
+            trailing={
+              <div className="flex items-center gap-1.5">
+                {keyword ? (
+                  <button
+                    type="button"
+                    onClick={resetToCenter}
+                    title="返回居中（Esc）"
+                    className="flex size-7 items-center justify-center rounded-full text-dim hover:text-normal hover:bg-[var(--glass-bg-hover)] transition-all cursor-pointer"
+                  >
+                    <IconClose size={14} />
+                  </button>
+                ) : null}
+                <Button size="sm" variant="primary" onClick={submit} loading={loading}>
+                  搜索
+                </Button>
+              </div>
+            }
+            aria-label="搜索"
+          />
 
-        {meta.audioSupport !== 'builtin' ? (
-          <p className="text-faint text-[11.5px] leading-relaxed">{meta.note}</p>
-        ) : null}
-      </div>
+          {/* 平台切换 */}
+          <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5">
+            {platformOrder.map((id) => {
+              const m = platforms.find((p) => p.id === id) ?? PLATFORMS[id];
+              if (!m.canSearch) return null;
+              const needsSetup =
+                (id === 'spotify' && !health?.spotify.configured) ||
+                (id === 'youtube' && !health?.ytDlp.available);
+              return (
+                <Chip
+                  key={id}
+                  active={platform === id}
+                  accent={m.color}
+                  onClick={() => setPlatform(id)}
+                  title={`${m.name} · ${AUDIO_SUPPORT_LABEL[m.audioSupport]}${needsSetup ? '（需要先在设置里配置）' : ''}\n${m.note ?? ''}`}
+                >
+                  {m.short}
+                  {needsSetup ? <span className="opacity-50">·</span> : null}
+                </Chip>
+              );
+            })}
+          </div>
 
-      {/* 结果区 */}
-      <div id="search-results" className="min-h-0 flex-1 overflow-y-auto">
+          {/* 类型切换 + 平台能力提示 */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex gap-1.5">
+              {meta.searchTypes.map((t) => (
+                <Chip key={t} active={type === t} onClick={() => setType(t)}>
+                  {SEARCH_TYPE_LABEL[t]}
+                </Chip>
+              ))}
+            </div>
+            <div className="flex items-center gap-2">
+              <Tag
+                color={
+                  meta.audioSupport === 'builtin'
+                    ? 'var(--ok)'
+                    : meta.audioSupport === 'cookie'
+                      ? 'var(--warn)'
+                      : 'var(--text-tertiary)'
+                }
+                title={meta.note}
+              >
+                {AUDIO_SUPPORT_LABEL[meta.audioSupport]}
+              </Tag>
+              {result ? (
+                <span className="text-faint tnum text-[11.5px]">
+                  {result.total > 0 ? `约 ${result.total.toLocaleString('zh-CN')} 条` : '无结果'}
+                </span>
+              ) : null}
+            </div>
+          </div>
+
+          {meta.audioSupport !== 'builtin' ? (
+            <p className="text-faint text-[11.5px] leading-relaxed">{meta.note}</p>
+          ) : null}
+        </div>
+      )}
+
+      {/* 结果区：仅在触发搜索后展现，带有向上淡入微动效 */}
+      {hasSearched ? (
+        <div id="search-results" className="min-h-0 flex-1 overflow-y-auto animate-fade-up">
         {error ? (
           <div className="pt-2">
             <ErrorNote error={error} onRetry={submit} onDismiss={() => setError(null)} />
@@ -318,6 +448,7 @@ export function SearchView({
           </div>
         ) : null}
       </div>
+      ) : null}
 
       <InspectDialog track={inspecting} onClose={() => setInspecting(null)} />
     </div>

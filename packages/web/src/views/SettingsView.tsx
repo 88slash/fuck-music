@@ -21,6 +21,7 @@ import {
   cx,
 } from '../ui/base.tsx';
 import { IconFolder, IconImport, IconPlugin, IconPlus, IconRefresh, IconTrash } from '../ui/icons.tsx';
+import { DirPickerInput } from '../ui/DirPickerInput.tsx';
 
 /**
  * 设置页。
@@ -76,13 +77,12 @@ export function SettingsView(): React.ReactElement {
             <SectionTitle hint="文件放哪、怎么命名、遇到重名怎么办。">下载</SectionTitle>
 
             <div className="space-y-3">
-              <Labeled label="下载目录">
-                <Input
+              <Labeled label="下载目录" hint="点击右侧「点击选择」直接唤起系统目录选择框，或点下方标签快速切换。">
+                <DirPickerInput
                   value={value('downloadDir')}
-                  onChange={(e) => set('downloadDir', e.target.value)}
-                  leading={<IconFolder size={14} />}
+                  onChange={(next) => set('downloadDir', next)}
                   placeholder="~/Music/fuck-music"
-                  aria-label="下载目录"
+                  ariaLabel="下载目录"
                 />
               </Labeled>
 
@@ -721,11 +721,26 @@ function ImportUrlModal({
   onSuccess: () => void;
 }): React.ReactElement {
   const toast = useToast();
+  type ImportMode = 'preset' | 'url' | 'code';
+  const [mode, setMode] = useState<ImportMode>('preset');
+
+  // 1. 预设模式状态
   const [proxyPrefix, setProxyPrefix] = useState('https://ghproxy.net/');
   const [selectedSourceId, setSelectedSourceId] = useState('huibq');
   const [url, setUrl] = useState(
     'https://ghproxy.net/raw.githubusercontent.com/pdone/lx-music-source/main/huibq/latest.js',
   );
+
+  // 2. 自定义在线链接模式状态
+  const [customUrl, setCustomUrl] = useState('');
+
+  // 3. 自定义代码/本地文件模式状态
+  const [code, setCode] = useState('');
+  const [customName, setCustomName] = useState('');
+  const [customVersion, setCustomVersion] = useState('');
+  const [customAuthor, setCustomAuthor] = useState('');
+  const [customDesc, setCustomDesc] = useState('');
+
   const [busy, setBusy] = useState(false);
 
   const sources = [
@@ -766,7 +781,6 @@ function ImportUrlModal({
     { label: 'GitHub 原始链接 (免代理)', value: 'https://' },
   ];
 
-  // 切换音源或切换加速镜像时重新组装 URL
   const applyPreset = (sourceId: string, proxy: string = proxyPrefix) => {
     setSelectedSourceId(sourceId);
     setProxyPrefix(proxy);
@@ -776,36 +790,90 @@ function ImportUrlModal({
     }
   };
 
-  const handleImport = async (targetUrl?: string): Promise<void> => {
-    const raw = (targetUrl ?? url).trim();
-    if (!raw) return;
+  // 从脚本内容自动解析元数据
+  const parseScriptMetadata = (content: string, defaultName?: string) => {
+    const nameMatch = /@name\s+([^\r\n*]+)/.exec(content);
+    const verMatch = /@version\s+([^\r\n*]+)/.exec(content);
+    const authorMatch = /@author\s+([^\r\n*]+)/.exec(content);
+    const descMatch = /@description\s+([^\r\n*]+)/.exec(content);
+    if (nameMatch?.[1]?.trim()) setCustomName(nameMatch[1].trim());
+    else if (defaultName) setCustomName(defaultName);
+    if (verMatch?.[1]?.trim()) setCustomVersion(verMatch[1].trim());
+    if (authorMatch?.[1]?.trim()) setCustomAuthor(authorMatch[1].trim());
+    if (descMatch?.[1]?.trim()) setCustomDesc(descMatch[1].trim());
+  };
+
+  // 处理本地文件上传读取
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const content = String(event.target?.result || '');
+      setCode(content);
+      const fallback = file.name.replace(/\.js$/i, '');
+      parseScriptMetadata(content, fallback);
+      toast.ok('已读取本地脚本', file.name);
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  const handleImport = async (): Promise<void> => {
     setBusy(true);
     try {
+      if (mode === 'code') {
+        const scriptContent = code.trim();
+        if (!scriptContent) {
+          toast.error('请输入或选择音源脚本代码');
+          return;
+        }
+        const name = customName.trim() || '自定义音源';
+        const res = await api.savePlugin({
+          name,
+          enabled: true,
+          kind: 'script',
+          script: scriptContent,
+          version: customVersion.trim() || 'v1.0.0',
+          author: customAuthor.trim() || '自定义',
+          description: customDesc.trim() || '',
+          priority: 10,
+        });
+        toast.ok('导入成功', `已添加「${res.plugin.name}」自定义音源`);
+        onSuccess();
+        return;
+      }
+
+      const targetUrl = (mode === 'url' ? customUrl : url).trim();
+      if (!targetUrl) {
+        toast.error('请输入音源链接');
+        return;
+      }
+
       let pluginName = '';
       try {
-        const res = await api.importPluginFromUrl(raw);
+        const res = await api.importPluginFromUrl(targetUrl);
         pluginName = res.plugin.name;
       } catch (err) {
         const msg = (err as Error).message || '';
-        // 若后端为未重启的旧进程，尝试前端直接拉取兜底保存
         if (msg.includes('没有这个接口') || msg.includes('404')) {
-          const resp = await fetch(raw);
+          const resp = await fetch(targetUrl);
           if (!resp.ok) {
-            throw new Error(`无法拉取脚本 (HTTP ${resp.status})，后端服务也需重启加载新接口`);
+            throw new Error(`无法拉取脚本 (HTTP ${resp.status})，后端服务需重启`);
           }
           const text = await resp.text();
           const nameMatch = /@name\s+([^\r\n*]+)/.exec(text);
           const verMatch = /@version\s+([^\r\n*]+)/.exec(text);
           const authorMatch = /@author\s+([^\r\n*]+)/.exec(text);
           const descMatch = /@description\s+([^\r\n*]+)/.exec(text);
-          const lastSeg = raw.split('/').filter(Boolean).pop()?.replace(/\.js$/i, '') || 'custom';
+          const lastSeg = targetUrl.split('/').filter(Boolean).pop()?.replace(/\.js$/i, '') || 'custom';
 
           const res = await api.savePlugin({
             name: nameMatch?.[1]?.trim() || `音源-${lastSeg}`,
             enabled: true,
             kind: 'script',
             script: text,
-            sourceUrl: raw,
+            sourceUrl: targetUrl,
             version: verMatch?.[1]?.trim(),
             author: authorMatch?.[1]?.trim(),
             description: descMatch?.[1]?.trim(),
@@ -827,21 +895,26 @@ function ImportUrlModal({
     }
   };
 
-  // 根据当前输入的 URL 判断当前是哪个源
   const currentSource = sources.find((s) => url.includes(s.file));
 
   return (
     <Modal
       open={open}
       onClose={onClose}
-      title="在线导入音源脚本"
+      title="导入音源脚本"
       footer={
         <>
           <Button onClick={onClose}>取消</Button>
           <Button
             variant="primary"
             loading={busy}
-            disabled={!url.trim()}
+            disabled={
+              mode === 'preset'
+                ? !url.trim()
+                : mode === 'url'
+                  ? !customUrl.trim()
+                  : !code.trim()
+            }
             onClick={() => void handleImport()}
           >
             开始导入
@@ -850,95 +923,263 @@ function ImportUrlModal({
       }
     >
       <div className="space-y-3.5">
-        <div className="text-faint text-[12px] leading-relaxed">
-          输入洛雪音乐（LX Music）格式的自定义音源脚本在线链接（通常以 <code>.js</code> 结尾）。系统会自动抓取脚本并在受限沙箱中运行。
+        {/* 顶部模式切换选项卡 */}
+        <div className="grid grid-cols-3 gap-1 rounded-[12px] bg-[var(--surface)] p-1">
+          {[
+            { id: 'preset', label: '常用推荐源' },
+            { id: 'url', label: '自定义网络链接' },
+            { id: 'code', label: '本地文件 / 源码' },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setMode(tab.id as ImportMode)}
+              className={cx(
+                'rounded-[8px] py-1.5 text-center text-[12px] font-medium transition-all',
+                mode === tab.id
+                  ? 'bg-[var(--panel-bg)] text-accent shadow-sm'
+                  : 'text-dim hover:text-normal',
+              )}
+            >
+              {tab.label}
+            </button>
+          ))}
         </div>
 
-        <div>
-          <div className="text-faint mb-1.5 flex items-center justify-between text-[11.5px]">
-            <span>1. 选择常用音源</span>
-            {currentSource ? (
-              <span className="text-accent font-medium">
-                当前目标：{currentSource.file}
-              </span>
-            ) : (
-              <span className="text-faint">自定义链接</span>
-            )}
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            {sources.map((s) => {
-              const active = currentSource?.id === s.id;
-              return (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => applyPreset(s.id)}
-                  className={cx(
-                    'flex flex-col items-start rounded-[11px] border p-2.5 text-left transition-all duration-150',
-                    active
-                      ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
-                      : 'border-[var(--glass-border)] bg-[var(--panel-bg)] hover:border-[var(--glass-border-strong)]',
-                  )}
-                >
-                  <div className="flex w-full items-center justify-between">
-                    <span
+        {/* 模式 1: 常用推荐源 */}
+        {mode === 'preset' ? (
+          <div className="space-y-3">
+            <div className="text-faint text-[12px] leading-relaxed">
+              选择经过测试验证的常用洛雪音源，支持切换国内 CDN 加速节点以便顺利拉取。
+            </div>
+
+            <div>
+              <div className="text-faint mb-1.5 flex items-center justify-between text-[11.5px]">
+                <span>1. 选择音源预设</span>
+                {currentSource ? (
+                  <span className="text-accent font-medium">目标：{currentSource.file}</span>
+                ) : null}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {sources.map((s) => {
+                  const active = currentSource?.id === s.id;
+                  return (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => applyPreset(s.id)}
                       className={cx(
-                        'text-[12.5px] font-medium',
-                        active ? 'text-[var(--accent)]' : 'text-[var(--text-primary)]',
+                        'flex flex-col items-start rounded-[11px] border p-2.5 text-left transition-all duration-150',
+                        active
+                          ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                          : 'border-[var(--glass-border)] bg-[var(--panel-bg)] hover:border-[var(--glass-border-strong)]',
                       )}
                     >
-                      {s.name}
-                    </span>
-                    <span className="text-faint font-mono text-[10px]">
-                      {s.file.split('/')[0]}
-                    </span>
-                  </div>
-                  <span className="text-faint mt-1 truncate-1 text-[11px]">{s.desc}</span>
+                      <div className="flex w-full items-center justify-between">
+                        <span
+                          className={cx(
+                            'text-[12.5px] font-medium',
+                            active ? 'text-[var(--accent)]' : 'text-[var(--text-primary)]',
+                          )}
+                        >
+                          {s.name}
+                        </span>
+                        <span className="text-faint font-mono text-[10px]">
+                          {s.file.split('/')[0]}
+                        </span>
+                      </div>
+                      <span className="text-faint mt-1 truncate-1 text-[11px]">{s.desc}</span>
+                    </button>
+                  );
+                })}
+
+                {/* 自定义快捷跳转卡片 */}
+                <button
+                  type="button"
+                  onClick={() => setMode('url')}
+                  className="flex flex-col items-start justify-center rounded-[11px] border border-dashed border-[var(--glass-border)] bg-[var(--surface)] p-2.5 text-left transition-all hover:border-[var(--accent)] hover:bg-[var(--accent-soft)]"
+                >
+                  <span className="text-[12.5px] font-medium text-accent">+ 自定义网络链接</span>
+                  <span className="text-faint mt-0.5 text-[11px]">粘贴第三方任意音源链接</span>
                 </button>
-              );
-            })}
-          </div>
-        </div>
+              </div>
+            </div>
 
-        <div>
-          <div className="text-faint mb-1 text-[11.5px]">2. 加速线路（国内访问困难时可切换）</div>
-          <div className="flex flex-wrap gap-1.5">
-            {proxyOptions.map((opt) => (
-              <Chip
-                key={opt.value}
-                active={proxyPrefix === opt.value}
-                onClick={() => {
-                  applyPreset(selectedSourceId, opt.value);
+            <div>
+              <div className="text-faint mb-1 text-[11.5px]">2. 加速线路（国内访问困难时可切换）</div>
+              <div className="flex flex-wrap gap-1.5">
+                {proxyOptions.map((opt) => (
+                  <Chip
+                    key={opt.value}
+                    active={proxyPrefix === opt.value}
+                    onClick={() => {
+                      applyPreset(selectedSourceId, opt.value);
+                    }}
+                  >
+                    {opt.label}
+                  </Chip>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <div className="text-faint mb-1.5 flex items-center justify-between text-[11.5px]">
+                <span>3. 完整音源脚本链接</span>
+                {url ? (
+                  <button
+                    type="button"
+                    onClick={() => setUrl('')}
+                    className="text-accent text-[11px] hover:underline"
+                  >
+                    清空
+                  </button>
+                ) : null}
+              </div>
+              <Textarea
+                rows={2}
+                value={url}
+                onChange={(e) => setUrl(e.target.value)}
+                placeholder="https://..."
+                className="break-all font-mono text-[11.5px]"
+                aria-label="音源在线链接"
+              />
+            </div>
+          </div>
+        ) : null}
+
+        {/* 模式 2: 自定义在线链接 */}
+        {mode === 'url' ? (
+          <div className="space-y-3">
+            <div className="text-faint text-[12px] leading-relaxed">
+              输入任意第三方的自定义音源脚本在线链接（通常以 <code>.js</code> 结尾）。系统将实时抓取并自动提取名称、作者与版本信息。
+            </div>
+
+            <div>
+              <div className="text-faint mb-1.5 flex items-center justify-between text-[11.5px]">
+                <span>音源脚本在线链接 (URL)</span>
+                {customUrl ? (
+                  <button
+                    type="button"
+                    onClick={() => setCustomUrl('')}
+                    className="text-accent text-[11px] hover:underline"
+                  >
+                    清空
+                  </button>
+                ) : null}
+              </div>
+              <Textarea
+                rows={3}
+                value={customUrl}
+                onChange={(e) => setCustomUrl(e.target.value)}
+                placeholder="https://example.com/my-source.js 或 https://raw.githubusercontent.com/..."
+                className="break-all font-mono text-[12px]"
+                aria-label="自定义音源在线链接"
+              />
+            </div>
+
+            <div>
+              <div className="text-faint mb-1 text-[11px]">若是 GitHub raw 链接，可点击一键加上加速前缀：</div>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { label: '使用 ghproxy.net 加速', prefix: 'https://ghproxy.net/' },
+                  { label: '使用 ghproxy.cn 加速', prefix: 'https://ghproxy.cn/' },
+                ].map((item) => (
+                  <Button
+                    key={item.prefix}
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      let cur = customUrl.trim();
+                      cur = cur.replace(/^https?:\/\/(?:ghproxy\.(?:net|cn)|ghp\.ci)\//i, '');
+                      if (!cur.startsWith('http')) cur = `https://${cur}`;
+                      setCustomUrl(`${item.prefix}${cur.replace(/^https?:\/\//, '')}`);
+                    }}
+                  >
+                    {item.label}
+                  </Button>
+                ))}
+              </div>
+            </div>
+          </div>
+        ) : null}
+
+        {/* 模式 3: 自定义本地文件 / 源码 */}
+        {mode === 'code' ? (
+          <div className="space-y-3">
+            <div className="text-faint text-[12px] leading-relaxed">
+              可直接上传本地电脑上的 <code>.js</code> 脚本文件，或直接在下方粘贴脚本源代码。系统会自动解析头部元数据并保存在本地插件库。
+            </div>
+
+            <div>
+              <label className="flex cursor-pointer flex-col items-center justify-center rounded-[12px] border border-dashed border-[var(--glass-border-strong)] bg-[var(--surface)] p-3 text-center transition-all hover:border-[var(--accent)] hover:bg-[var(--accent-soft)]">
+                <input
+                  type="file"
+                  accept=".js,text/javascript,application/javascript,text/plain"
+                  className="hidden"
+                  onChange={handleFileUpload}
+                />
+                <div className="flex items-center gap-2 text-[12.5px] font-medium text-accent">
+                  <IconFolder size={15} />
+                  <span>点击选择本地 .js 脚本文件</span>
+                </div>
+                <span className="text-faint mt-1 text-[11px]">支持直接导入群文件或本地编写的音源插件</span>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <div className="text-faint mb-1 text-[11px]">插件名称</div>
+                <Input
+                  value={customName}
+                  onChange={(e) => setCustomName(e.target.value)}
+                  placeholder="例如：我的自定义音源"
+                  aria-label="插件名称"
+                />
+              </div>
+              <div>
+                <div className="text-faint mb-1 text-[11px]">版本 / 作者</div>
+                <div className="flex gap-1.5">
+                  <Input
+                    value={customVersion}
+                    onChange={(e) => setCustomVersion(e.target.value)}
+                    placeholder="v1.0.0"
+                    aria-label="版本"
+                    className="w-1/2"
+                  />
+                  <Input
+                    value={customAuthor}
+                    onChange={(e) => setCustomAuthor(e.target.value)}
+                    placeholder="作者"
+                    aria-label="作者"
+                    className="w-1/2"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <div className="text-faint mb-1 flex items-center justify-between text-[11px]">
+                <span>脚本代码内容（JavaScript）</span>
+                {code ? (
+                  <span className="text-faint font-mono text-[10.5px]">
+                    已输入 {(code.length / 1024).toFixed(1)} KB
+                  </span>
+                ) : null}
+              </div>
+              <Textarea
+                rows={5}
+                value={code}
+                onChange={(e) => {
+                  setCode(e.target.value);
+                  parseScriptMetadata(e.target.value);
                 }}
-              >
-                {opt.label}
-              </Chip>
-            ))}
+                placeholder="// 在此粘贴完整的洛雪音源脚本代码 (/*! @name ... */) ..."
+                className="font-mono text-[11px]"
+                aria-label="音源脚本源码"
+              />
+            </div>
           </div>
-        </div>
-
-        <div>
-          <div className="text-faint mb-1.5 flex items-center justify-between text-[11.5px]">
-            <span>3. 完整音源脚本链接</span>
-            {url ? (
-              <button
-                type="button"
-                onClick={() => setUrl('')}
-                className="text-accent hover:underline text-[11px]"
-              >
-                清空
-              </button>
-            ) : null}
-          </div>
-          <Textarea
-            rows={3}
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-            placeholder="https://ghproxy.net/raw.githubusercontent.com/.../latest.js"
-            className="break-all font-mono text-[11.5px]"
-            aria-label="音源在线链接"
-          />
-        </div>
+        ) : null}
 
         <div
           className="rounded-[11px] border px-3 py-2 text-[11.5px] leading-relaxed text-faint"

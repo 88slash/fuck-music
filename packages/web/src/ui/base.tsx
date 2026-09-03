@@ -119,7 +119,8 @@ export function IconButton({
 interface FieldProps extends InputHTMLAttributes<HTMLInputElement> {
   leading?: ReactNode;
   trailing?: ReactNode;
-  sizeVariant?: 'md' | 'lg';
+  sizeVariant?: 'md' | 'lg' | 'xl';
+  glow?: boolean;
   /** React 19 允许函数组件直接接收 ref 作为普通 prop，不用 forwardRef */
   ref?: Ref<HTMLInputElement>;
 }
@@ -128,6 +129,7 @@ export function Input({
   leading,
   trailing,
   sizeVariant = 'md',
+  glow = false,
   className,
   ref,
   ...rest
@@ -135,9 +137,13 @@ export function Input({
   return (
     <label
       className={cx(
-        'glass flex items-center gap-2.5 transition-colors duration-150',
-        'focus-within:[border-color:var(--glass-border-strong)]',
-        sizeVariant === 'lg' ? 'h-13 rounded-[15px] px-4' : 'h-9 rounded-[11px] px-3',
+        'glass flex items-center gap-3 transition-all duration-200 ease-spring',
+        glow ? 'focus-glow' : 'focus-within:[border-color:var(--glass-border-strong)]',
+        sizeVariant === 'xl'
+          ? 'h-15 rounded-[22px] px-5'
+          : sizeVariant === 'lg'
+            ? 'h-13 rounded-[18px] px-4'
+            : 'h-9 rounded-[11px] px-3',
         className,
       )}
     >
@@ -147,7 +153,7 @@ export function Input({
         className={cx(
           'min-w-0 flex-1 bg-transparent outline-none',
           'placeholder:[color:var(--text-tertiary)]',
-          sizeVariant === 'lg' ? 'text-[15px]' : 'text-[13px]',
+          sizeVariant === 'xl' ? 'text-[16.5px]' : sizeVariant === 'lg' ? 'text-[15px]' : 'text-[13px]',
         )}
         {...rest}
       />
@@ -292,16 +298,17 @@ export function Chip({
       title={title}
       disabled={disabled}
       className={cx(
-        'inline-flex h-7.5 shrink-0 items-center gap-1.5 rounded-full border px-3 text-[12.5px] font-medium',
-        'transition-all duration-150 active:scale-[0.97]',
+        'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-medium',
+        'transition-all duration-200 ease-spring hover:-translate-y-0.5 active:scale-95 cursor-pointer select-none',
         disabled && 'pointer-events-none opacity-35',
       )}
       style={
         active
           ? {
               background: accent ? `color-mix(in srgb, ${accent} 20%, transparent)` : 'var(--accent-soft)',
-              borderColor: accent ? `color-mix(in srgb, ${accent} 45%, transparent)` : 'var(--accent)',
-              color: accent ? `color-mix(in srgb, ${accent} 72%, white)` : 'var(--accent)',
+              borderColor: accent ? `color-mix(in srgb, ${accent} 50%, transparent)` : 'var(--accent)',
+              color: accent ? `color-mix(in srgb, ${accent} 75%, white)` : 'var(--accent)',
+              boxShadow: accent ? `0 2px 10px -2px color-mix(in srgb, ${accent} 35%, transparent)` : '0 2px 10px -2px var(--accent-soft)',
             }
           : { background: 'transparent', borderColor: 'var(--glass-border)', color: 'var(--text-secondary)' }
       }

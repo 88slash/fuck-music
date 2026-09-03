@@ -21,6 +21,7 @@ import {
   cx,
 } from '../ui/base.tsx';
 import { IconConvert, IconFolder, IconPlus, IconRefresh, IconTrash } from '../ui/icons.tsx';
+import { DirPickerInput } from '../ui/DirPickerInput.tsx';
 
 /**
  * 转换页。
@@ -193,15 +194,12 @@ export function ConvertView({ onOpenDock }: { onOpenDock: () => void }): React.R
           >
             选文件
           </SectionTitle>
-          <Input
+          <DirPickerInput
             value={dir}
-            onChange={(e) => setDir(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') void scan(dir);
-            }}
+            onChange={(next) => setDir(next)}
             placeholder="/Users/you/Music 或 ~/Downloads"
-            leading={<IconFolder size={15} />}
-            aria-label="扫描目录"
+            ariaLabel="扫描目录"
+            onSelectCallback={(selected) => void scan(selected)}
           />
 
           {files.length > 0 ? (
@@ -444,12 +442,11 @@ export function ConvertView({ onOpenDock }: { onOpenDock: () => void }): React.R
 
         <Card className="shrink-0">
           <SectionTitle>输出</SectionTitle>
-          <Input
+          <DirPickerInput
             value={outDir}
-            onChange={(e) => setOutDir(e.target.value)}
+            onChange={(next) => setOutDir(next)}
             placeholder="留空用设置里的转码目录"
-            leading={<IconFolder size={14} />}
-            aria-label="输出目录"
+            ariaLabel="输出目录"
           />
           <div className="mt-3">
             <div className="text-faint mb-1.5 text-[11.5px]">同名文件已存在时</div>

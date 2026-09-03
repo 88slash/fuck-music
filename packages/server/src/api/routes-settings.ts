@@ -1,4 +1,8 @@
-import { existsSync, statSync, accessSync, constants } from 'node:fs';
+import { existsSync, statSync, accessSync, constants, readdirSync } from 'node:fs';
+import os from 'node:os';
+import { dirname, resolve } from 'node:path';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { PlatformId, Quality } from '@fm/shared';
@@ -21,6 +25,8 @@ import {
   importPluginFromUrl,
   PLUGIN_TEMPLATES,
 } from '../features/plugins.js';
+
+const execFileAsync = promisify(execFile);
 
 const platformIds = Object.keys(PLATFORMS) as [PlatformId, ...PlatformId[]];
 
@@ -220,6 +226,94 @@ export function registerSettingsRoutes(app: FastifyInstance): void {
 
       const res = await testPlugin(id, sample, body.quality);
       return { ...res, sample };
+    }),
+  );
+
+  /** 唤起系统原生选择文件夹窗口 */
+  app.post(
+    '/api/fs/choose-dir',
+    handler(async () => {
+      const platform = process.platform;
+      try {
+        if (platform === 'darwin') {
+          const { stdout } = await execFileAsync('osascript', [
+            '-e',
+            'POSIX path of (choose folder with prompt "请选择文件夹")',
+          ]);
+          const selected = stdout.trim();
+          return { path: selected.endsWith('/') ? selected.slice(0, -1) : selected, cancelled: false };
+        } else if (platform === 'win32') {
+          const ps = `
+          Add-Type -AssemblyName System.Windows.Forms
+          $f = New-Object System.Windows.Forms.FolderBrowserDialog
+          $f.Description = "请选择文件夹"
+          if ($f.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
+            $f.SelectedPath
+          }
+          `;
+          const { stdout } = await execFileAsync('powershell', ['-NoProfile', '-Command', ps]);
+          const selected = stdout.trim();
+          if (!selected) return { cancelled: true };
+          return { path: selected, cancelled: false };
+        } else {
+          try {
+            const { stdout } = await execFileAsync('zenity', ['--file-selection', '--directory', '--title=请选择文件夹']);
+            const selected = stdout.trim();
+            return { path: selected, cancelled: false };
+          } catch {
+            const { stdout } = await execFileAsync('kdialog', ['--getexistingdirectory']);
+            const selected = stdout.trim();
+            return { path: selected, cancelled: false };
+          }
+        }
+      } catch (err: any) {
+        const msg = String(err?.message || err?.stderr || '');
+        if (msg.includes('User canceled') || msg.includes('用户已取消') || err?.code === 1) {
+          return { cancelled: true };
+        }
+        throw Errors.badRequest(`无法唤起系统选择框：${err.message}`);
+      }
+    }),
+  );
+
+  /** 获取常用系统目录推荐 */
+  app.get(
+    '/api/fs/common-dirs',
+    handler(() => {
+      const home = os.homedir();
+      const s = getSettings();
+      const list = [
+        { label: '项目默认', path: expandHome(s.downloadDir || '~/Music/fuck-music') },
+        { label: '系统下载', path: resolve(home, 'Downloads') },
+        { label: '系统音乐', path: resolve(home, 'Music') },
+        { label: '桌面', path: resolve(home, 'Desktop') },
+      ].filter((item) => existsSync(item.path));
+      return { dirs: list };
+    }),
+  );
+
+  /** 轻量级目录树浏览 (网页内备用选择) */
+  app.post(
+    '/api/fs/browse-dir',
+    handler((req) => {
+      const { path: reqPath } = parse(z.object({ path: z.string().optional() }), req.body);
+      const target = reqPath ? expandHome(reqPath) : os.homedir();
+      if (!existsSync(target)) {
+        throw Errors.notFound(`目录不存在：${target}`);
+      }
+      const stat = statSync(target);
+      if (!stat.isDirectory()) {
+        throw Errors.badRequest(`不是目录：${target}`);
+      }
+
+      const entries = readdirSync(target, { withFileTypes: true });
+      const dirs = entries
+        .filter((e) => e.isDirectory() && !e.name.startsWith('.'))
+        .map((e) => e.name)
+        .sort((a, b) => a.localeCompare(b));
+
+      const parent = target === '/' ? undefined : dirname(target);
+      return { current: target, parent, dirs };
     }),
   );
 }

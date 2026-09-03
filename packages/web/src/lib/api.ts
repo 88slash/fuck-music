@@ -344,4 +344,13 @@ export const api = {
       latencyMs: number;
       sample: { platform: PlatformId; id: string; title: string; artists: string[] };
     }>('POST', `/api/plugins/${encodeURIComponent(id)}/test`, { quality }),
+
+  /* ---------------- 文件系统 ---------------- */
+
+  chooseDir: () => call<{ path?: string; cancelled: boolean }>('POST', '/api/fs/choose-dir'),
+
+  commonDirs: () => call<{ dirs: { label: string; path: string }[] }>('GET', '/api/fs/common-dirs'),
+
+  browseDir: (path?: string) =>
+    call<{ current: string; parent?: string; dirs: string[] }>('POST', '/api/fs/browse-dir', { path }),
 };

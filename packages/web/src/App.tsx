@@ -6,6 +6,7 @@ import { summarize, useTaskStream } from './lib/tasks.ts';
 import { Button, Dot, IconButton, Input, Modal, Tag, useToast, cx } from './ui/base.tsx';
 import {
   IconConvert,
+  IconDownload,
   IconImport,
   IconLibrary,
   IconMoon,
@@ -19,24 +20,24 @@ import { ImportView } from './views/ImportView.tsx';
 import { LibraryView } from './views/LibraryView.tsx';
 import { ConvertView } from './views/ConvertView.tsx';
 import { SettingsView } from './views/SettingsView.tsx';
-import { TaskDock } from './views/TaskDock.tsx';
+import { TaskPanel } from './views/TaskDock.tsx';
 
 /**
  * 应用外壳。
  *
- * 布局只有三层：顶部一行导航、中间内容、底部任务条。
- * 没有侧边栏、没有多级菜单 —— 五个页面用一排文字标签就够，
- * 多加一层导航只会让「搜歌、导入、下载」这条主路径变长。
+ * 布局分为：顶部导航栏（集成任务中心入口与下拉面板）、中间内容展示区。
+ * 任务列表已整合到顶部导航栏中，底部不再常驻占位。
  */
 
-type Tab = 'search' | 'import' | 'library' | 'convert' | 'settings';
+type Tab = 'search' | 'import' | 'library' | 'convert' | 'tasks' | 'settings';
 
 const TABS: { id: Tab; label: string; icon: React.ReactElement }[] = [
-  { id: 'search', label: '搜索', icon: <IconSearch size={15} /> },
-  { id: 'import', label: '导入', icon: <IconImport size={15} /> },
-  { id: 'library', label: '歌单', icon: <IconLibrary size={15} /> },
-  { id: 'convert', label: '转换', icon: <IconConvert size={15} /> },
-  { id: 'settings', label: '设置', icon: <IconSettings size={15} /> },
+  { id: 'search', label: '搜索', icon: <IconSearch size={16.5} /> },
+  { id: 'import', label: '导入', icon: <IconImport size={16.5} /> },
+  { id: 'library', label: '歌单', icon: <IconLibrary size={16.5} /> },
+  { id: 'convert', label: '转换', icon: <IconConvert size={16.5} /> },
+  { id: 'tasks', label: '任务', icon: <IconDownload size={16.5} /> },
+  { id: 'settings', label: '设置', icon: <IconSettings size={16.5} /> },
 ];
 
 export function App(): React.ReactElement {
@@ -69,7 +70,7 @@ export function App(): React.ReactElement {
       }
       if (typing) return;
 
-      // 数字键 1-5 切页面
+      // 数字键 1-6 切页面
       const idx = Number(e.key);
       if (idx >= 1 && idx <= TABS.length) {
         setTab(TABS[idx - 1]!.id);
@@ -121,48 +122,70 @@ export function App(): React.ReactElement {
         <i />
       </div>
 
-      {/*
-        整体限宽并居中。
-        超宽屏上不限宽的话，一行「歌名 …… 时长」会横跨两千多像素，
-        眼睛得来回扫。1600 是列表读起来还舒服的上限。
-      */}
-      {/* 顶栏 */}
-      <header className="relative z-10 mx-auto flex w-full max-w-[1600px] shrink-0 items-center gap-3 px-4 pt-3 pb-2">
-        <div className="flex items-center gap-2">
-          <span
-            className="flex size-7 items-center justify-center rounded-[9px] text-[13px] font-bold"
-            style={{ background: 'var(--accent)', color: 'white' }}
+      {/* 顶栏：居中大胶囊导航 + 整体放大 */}
+      <header className="relative z-10 mx-auto flex w-full max-w-[1600px] shrink-0 items-center justify-between gap-4 px-5 pt-3.5 pb-2.5">
+        {/* 左侧：Logo 与品牌区 */}
+        <div className="flex flex-1 items-center justify-start gap-2.5">
+          <div
+            className="flex size-9 items-center justify-center rounded-[12px] text-[16px] font-black shadow-sm transition-transform duration-200 ease-spring hover:scale-105 select-none"
+            style={{
+              background: 'linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 70%, #9061f9))',
+              color: 'white',
+              boxShadow: '0 4px 14px -2px var(--accent-soft)',
+            }}
           >
             ♪
+          </div>
+          <span className="hidden text-[15px] font-bold tracking-tight sm:block select-none">
+            fuck-music
           </span>
-          <span className="hidden text-[13.5px] font-semibold tracking-tight sm:block">fuck-music</span>
         </div>
 
-        <nav className="glass ml-1 flex items-center gap-0.5 rounded-[13px] p-1" aria-label="主导航">
-          {TABS.map((t, i) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setTab(t.id)}
-              title={`${t.label}（快捷键 ${i + 1}）`}
-              className={cx(
-                'flex h-7 items-center gap-1.5 rounded-[9px] px-2.5 text-[12.5px] font-medium transition-all duration-150',
-                tab === t.id ? '' : 'text-dim hover:[color:var(--text-primary)]',
-              )}
-              style={
-                tab === t.id
-                  ? { background: 'var(--accent-soft)', color: 'var(--accent)' }
-                  : undefined
-              }
-            >
-              {t.icon}
-              <span className="hidden sm:block">{t.label}</span>
-            </button>
-          ))}
+        {/* 中间：居中大圆角胶囊导航栏 */}
+        <nav
+          className="glass nav-pill-shadow flex flex-none items-center gap-1 rounded-full p-1.5 transition-all duration-200 ease-spring"
+          aria-label="主导航"
+        >
+          {TABS.map((t, i) => {
+            const isTasks = t.id === 'tasks';
+            const active = tab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTab(t.id)}
+                title={`${t.label}（快捷键 ${i + 1}）`}
+                className={cx(
+                  'flex h-9 items-center gap-2 rounded-full px-4 text-[13.5px] font-medium select-none',
+                  'transition-all duration-200 ease-spring cursor-pointer',
+                  active
+                    ? 'shadow-sm font-semibold'
+                    : 'text-dim hover:text-normal hover:bg-[var(--glass-bg-hover)] hover:-translate-y-0.5 active:scale-95',
+                )}
+                style={
+                  active
+                    ? {
+                        background: 'var(--accent-soft)',
+                        color: 'var(--accent)',
+                        boxShadow: '0 2px 12px -2px var(--accent-soft)',
+                      }
+                    : undefined
+                }
+              >
+                {t.icon}
+                <span className="hidden sm:inline">{t.label}</span>
+                {isTasks && summary.hasActivity ? (
+                  <Dot color="var(--accent)" pulse />
+                ) : isTasks && summary.failed > 0 ? (
+                  <Dot color="var(--danger)" />
+                ) : null}
+              </button>
+            );
+          })}
         </nav>
 
-        <div className="ml-auto flex items-center gap-2">
-          {/* 环境警告：只在真的缺东西时出现 */}
+        {/* 右侧：功能控制区 */}
+        <div className="flex flex-1 items-center justify-end gap-2.5">
           {health && !health.ffmpeg.available ? (
             <button type="button" onClick={() => setTab('settings')}>
               <Tag color="var(--warn)" title="转码功能需要 ffmpeg">
@@ -173,30 +196,54 @@ export function App(): React.ReactElement {
 
           {settings?.proxy ? <Tag title={`走代理 ${settings.proxy}`}>代理</Tag> : null}
 
-          {/* 有任务在跑时顶栏也给个入口，不用去底部找 */}
-          {summary.hasActivity ? (
-            <button
-              type="button"
-              onClick={() => setDockOpen(true)}
-              className="glass flex h-7 items-center gap-1.5 rounded-[9px] px-2.5 text-[12px]"
-            >
-              <Dot color="var(--accent)" pulse />
-              <span className="tnum">{summary.percent}%</span>
-            </button>
-          ) : null}
+          {/* 顶栏常驻任务指示/快速面板按钮 */}
+          <button
+            type="button"
+            onClick={() => setDockOpen((v) => !v)}
+            className={cx(
+              'glass flex h-9 items-center gap-2 rounded-full px-3.5 text-[13px] font-medium transition-all duration-200 ease-spring hover:-translate-y-0.5 active:scale-95',
+              dockOpen
+                ? 'border-[var(--accent)] text-accent shadow-sm'
+                : 'text-dim hover:text-normal hover:bg-[var(--glass-bg-hover)]',
+            )}
+            title="查看任务列表面板（快捷键 `）"
+          >
+            <IconDownload size={15} />
+            <span className="hidden sm:inline">任务</span>
+            {summary.hasActivity ? (
+              <>
+                <Dot color="var(--accent)" pulse />
+                <span className="tnum font-semibold text-accent">{summary.percent}%</span>
+              </>
+            ) : summary.failed > 0 ? (
+              <span className="flex size-4.5 items-center justify-center rounded-full bg-[var(--danger)] text-[10px] font-bold text-white shadow-xs">
+                {summary.failed}
+              </span>
+            ) : summary.done > 0 ? (
+              <span className="text-faint tnum text-[11.5px]">({summary.done})</span>
+            ) : null}
+          </button>
 
           <IconButton
             size="sm"
             label={theme === 'light' ? '切换到深色' : '切换到浅色'}
             onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
           >
-            {theme === 'light' ? <IconMoon size={15} /> : <IconSun size={15} />}
+            {theme === 'light' ? <IconMoon size={16} /> : <IconSun size={16} />}
           </IconButton>
         </div>
       </header>
 
-      {/* 内容 */}
-      <main className="relative z-10 mx-auto min-h-0 w-full max-w-[1600px] flex-1 px-4 pb-2">
+      {/* 顶部下拉任务面板浮窗 */}
+      <TaskPanel
+        state={taskState}
+        open={dockOpen}
+        onClose={() => setDockOpen(false)}
+        mode="popover"
+      />
+
+      {/* 内容主体 */}
+      <main className="relative z-10 mx-auto min-h-0 w-full max-w-[1600px] flex-1 px-4 pb-3">
         {tab === 'search' ? (
           <SearchView onDownloadTracks={requestDownload} onAddToPlaylist={setPendingAdd} />
         ) : tab === 'import' ? (
@@ -208,15 +255,14 @@ export function App(): React.ReactElement {
           <LibraryView refreshToken={libraryToken} onOpenDock={() => setDockOpen(true)} />
         ) : tab === 'convert' ? (
           <ConvertView onOpenDock={() => setDockOpen(true)} />
+        ) : tab === 'tasks' ? (
+          <div className="h-full py-1">
+            <TaskPanel state={taskState} mode="page" />
+          </div>
         ) : (
           <SettingsView />
         )}
       </main>
-
-      {/* 任务条 */}
-      <div className="relative z-10 mx-auto w-full max-w-[1600px] px-4 pb-3">
-        <TaskDock state={taskState} expanded={dockOpen} onToggle={setDockOpen} />
-      </div>
 
       {/* 批量下载确认 */}
       <BatchDownloadDialog

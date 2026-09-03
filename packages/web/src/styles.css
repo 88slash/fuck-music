@@ -21,16 +21,28 @@
   --color-ink-dim: #a1a1aa;
   --color-ink-faint: #6b6b76;
 
-  --animate-fade-up: fade-up 0.28s cubic-bezier(0.22, 1, 0.36, 1);
-  --animate-fade-in: fade-in 0.2s ease-out;
+  --animate-fade-up: fade-up 0.32s cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-fade-in: fade-in 0.22s ease-out;
+  --animate-scale-fade: scale-fade 0.35s cubic-bezier(0.16, 1, 0.3, 1);
   --animate-drift: drift 26s ease-in-out infinite alternate;
   --animate-shimmer: shimmer 1.6s linear infinite;
+}
+
+@keyframes scale-fade {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
 }
 
 @keyframes fade-up {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(12px);
   }
   to {
     opacity: 1;
@@ -402,4 +414,29 @@ select {
 /* 滚动区域的边缘淡出，暗示还有内容 */
 @utility fade-edges {
   mask-image: linear-gradient(to bottom, transparent, black 12px, black calc(100% - 12px), transparent);
+}
+
+/* ------------------------------------------------------------------ *
+ * 交互微动效
+ * ------------------------------------------------------------------ */
+
+.ease-spring {
+  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.focus-glow {
+  transition: border-color 0.25s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.25s cubic-bezier(0.16, 1, 0.3, 1), transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.focus-glow:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 4px var(--accent-soft), 0 12px 32px -6px var(--accent-soft);
+}
+
+.nav-pill-shadow {
+  box-shadow: 0 10px 30px -10px rgb(0 0 0 / 0.2), 0 0 0 1px var(--glass-border);
+}
+
+:root[data-theme='light'] .nav-pill-shadow {
+  box-shadow: 0 10px 30px -10px rgb(0 0 0 / 0.08), 0 0 0 1px var(--glass-border);
 }
