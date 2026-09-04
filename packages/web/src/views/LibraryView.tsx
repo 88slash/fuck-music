@@ -24,12 +24,14 @@ import {
   IconDownload,
   IconExport,
   IconLibrary,
+  IconPlay,
   IconRefresh,
   IconSearch,
   IconTrash,
 } from '../ui/icons.tsx';
 import { SelectionBar, TrackList } from '../ui/TrackList.tsx';
 import { InspectDialog } from './InspectDialog.tsx';
+import { usePlayer } from '../lib/player-context.tsx';
 
 /**
  * 歌单库。左边列表、右边详情的两栏布局。
@@ -53,6 +55,7 @@ export function LibraryView({
   onOpenDock: () => void;
 }): React.ReactElement {
   const { profiles, settings } = useApp();
+  const { play } = usePlayer();
   const toast = useToast();
 
   const [list, setList] = useState<StoredSummary[]>([]);
@@ -299,6 +302,14 @@ export function LibraryView({
 
                 <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                   <Button
+                    icon={<IconPlay size={14} />}
+                    onClick={() => {
+                      if (detail.tracks.length > 0) void play(detail.tracks[0]!, detail.tracks);
+                    }}
+                  >
+                    播放全部
+                  </Button>
+                  <Button
                     variant="primary"
                     icon={<IconDownload size={14} />}
                     onClick={() => setDownloadOpen(true)}
@@ -333,6 +344,17 @@ export function LibraryView({
                 onClear={() => setSelected(new Set())}
                 actions={
                   <>
+                    <Button
+                      size="sm"
+                      icon={<IconPlay size={13} />}
+                      onClick={() => {
+                        const sel = detail.tracks.filter((t) => selected.has(trackKey(t)));
+                        const target = sel.length > 0 ? sel : detail.tracks;
+                        if (target.length > 0) void play(target[0]!, target);
+                      }}
+                    >
+                      {selected.size > 0 ? `播放选中 (${selected.size})` : '播放全部'}
+                    </Button>
                     <Button
                       size="sm"
                       variant="primary"

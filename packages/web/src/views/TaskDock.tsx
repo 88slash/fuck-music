@@ -4,7 +4,8 @@ import { formatBytes, formatSpeed } from '@fm/shared';
 import { api, ApiError } from '../lib/api.ts';
 import { STATUS_COLOR, STATUS_LABEL, summarize, type TaskState } from '../lib/tasks.ts';
 import { Button, Chip, Dot, IconButton, Progress, Tag, useToast, cx } from '../ui/base.tsx';
-import { IconChevronDown, IconClose, IconRefresh, IconTrash } from '../ui/icons.tsx';
+import { IconChevronDown, IconClose, IconPlay, IconRefresh, IconTrash } from '../ui/icons.tsx';
+import { usePlayer } from '../lib/player-context.tsx';
 
 /**
  * 底部任务条。
@@ -245,6 +246,7 @@ export { TaskPanel as TaskDock };
 
 function TaskRow({ task }: { task: TaskItem }): React.ReactElement {
   const toast = useToast();
+  const { playLocalFile } = usePlayer();
   const active = task.status === 'running' || task.status === 'resolving';
   const cancellable = active || task.status === 'queued';
 
@@ -310,6 +312,19 @@ function TaskRow({ task }: { task: TaskItem }): React.ReactElement {
       <span className="tnum text-faint hidden shrink-0 text-[11px] sm:block">
         {active ? `${task.progress}%` : STATUS_LABEL[task.status]}
       </span>
+
+      {task.outputPath && (task.status === 'done' || task.status === 'skipped') ? (
+        <IconButton
+          size="sm"
+          label="直接试听播放"
+          className="opacity-0 transition-opacity group-hover:opacity-100 text-[var(--accent)]"
+          onClick={() => {
+            void playLocalFile(task.label, [], task.outputPath!);
+          }}
+        >
+          <IconPlay size={13} />
+        </IconButton>
+      ) : null}
 
       {cancellable ? (
         <IconButton

@@ -14,9 +14,10 @@ import {
   useToast,
   cx,
 } from '../ui/base.tsx';
-import { IconClose, IconDownload, IconSearch } from '../ui/icons.tsx';
+import { IconClose, IconDownload, IconPlay, IconSearch } from '../ui/icons.tsx';
 import { SelectionBar, TrackList } from '../ui/TrackList.tsx';
 import { InspectDialog } from './InspectDialog.tsx';
+import { usePlayer } from '../lib/player-context.tsx';
 
 /**
  * 搜索页。
@@ -35,6 +36,7 @@ export function SearchView({
   onAddToPlaylist: (tracks: Track[]) => void;
 }): React.ReactElement {
   const { platformOrder, platforms, setAccent, health } = useApp();
+  const { play } = usePlayer();
   const toast = useToast();
 
   const [keyword, setKeyword] = useState('');
@@ -405,6 +407,16 @@ export function SearchView({
               onClear={() => setSelected(new Set())}
               actions={
                 <>
+                  <Button
+                    size="sm"
+                    icon={<IconPlay size={13} />}
+                    onClick={() => {
+                      const target = selectedTracks.length > 0 ? selectedTracks : tracks;
+                      if (target.length > 0) void play(target[0]!, target);
+                    }}
+                  >
+                    {selectedTracks.length > 0 ? `播放选中 (${selectedTracks.length})` : '播放全部'}
+                  </Button>
                   <Button size="sm" variant="primary" icon={<IconDownload size={13} />} onClick={downloadSelected}>
                     下载选中
                   </Button>

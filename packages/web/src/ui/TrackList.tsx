@@ -2,7 +2,8 @@ import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Track } from '@fm/shared';
 import { PLATFORMS, artistsToString, formatDuration, trackKey } from '@fm/shared';
 import { Button, Dot, IconButton, Tag, cx } from './base.tsx';
-import { IconDownload, IconInfo, IconPlus } from './icons.tsx';
+import { IconDownload, IconInfo, IconPause, IconPlay, IconPlus } from './icons.tsx';
+import { usePlayer } from '../lib/player-context.tsx';
 
 /**
  * 曲目列表。搜索结果、歌单详情、匹配预览都用这一个组件。
@@ -46,6 +47,7 @@ export function TrackList({
   const selectable = Boolean(selected && onSelectedChange);
   // shift 连选需要记住上一次点的位置
   const lastClickedIndex = useRef<number | null>(null);
+  const { currentTrack, isPlaying, play, togglePlay } = usePlayer();
 
   const keys = useMemo(() => tracks.map((t) => trackKey(t)), [tracks]);
 
@@ -87,6 +89,7 @@ export function TrackList({
       {tracks.map((track, index) => {
         const key = keys[index]!;
         const isSelected = selected?.has(key) ?? false;
+        const isCurrent = currentTrack ? trackKey(currentTrack) === key : false;
         const meta = PLATFORMS[track.platform];
 
         return (
@@ -94,8 +97,9 @@ export function TrackList({
             key={key}
             role="listitem"
             className={cx(
-              'glass-row group relative flex items-center gap-3 rounded-[11px] px-2.5 py-1.5',
+              'glass-row group relative flex items-center gap-3 rounded-[11px] px-2.5 py-1.5 transition-all duration-150',
               isSelected && 'selected-mark',
+              isCurrent && 'border-l-2 border-l-[var(--accent)] bg-[var(--accent-soft)]',
             )}
             style={{
               // 让浏览器跳过屏外行的渲染，长歌单滚动才不卡
@@ -104,18 +108,28 @@ export function TrackList({
               ...(isSelected ? { background: 'var(--glass-bg)' } : {}),
             }}
             onClick={selectable ? (e) => toggle(index, e.shiftKey) : undefined}
+            onDoubleClick={() => void play(track, tracks)}
           >
-            {/* 序号 / 复选框：同一个位置，hover 时序号变复选框，省一列宽度 */}
+            {/* 序号 / 复选框：同一个位置，hover 时序号变复选框，正在播放显示波形动画 */}
             {selectable ? (
               <span className="relative flex w-7 shrink-0 items-center justify-center">
-                <span
-                  className={cx(
-                    'tnum text-faint text-[11.5px] transition-opacity',
-                    isSelected ? 'opacity-0' : 'group-hover:opacity-0',
-                  )}
-                >
-                  {showIndex ? index + 1 : ''}
-                </span>
+                {isCurrent && isPlaying ? (
+                  <span className="flex items-end gap-0.5 h-2.5 group-hover:opacity-0 transition-opacity">
+                    <span className="w-0.5 rounded-full bg-[var(--accent)] animate-[bounce_0.6s_infinite_ease-in-out]" />
+                    <span className="w-0.5 rounded-full bg-[var(--accent)] animate-[bounce_0.8s_infinite_ease-in-out_0.2s]" />
+                    <span className="w-0.5 rounded-full bg-[var(--accent)] animate-[bounce_0.7s_infinite_ease-in-out_0.4s]" />
+                  </span>
+                ) : (
+                  <span
+                    className={cx(
+                      'tnum text-faint text-[11.5px] transition-opacity',
+                      isSelected ? 'opacity-0' : 'group-hover:opacity-0',
+                      isCurrent && 'text-[var(--accent)] font-bold',
+                    )}
+                  >
+                    {showIndex ? index + 1 : ''}
+                  </span>
+                )}
                 <span
                   className={cx(
                     'absolute inline-flex size-4 items-center justify-center rounded-[5px] border transition-all',
@@ -167,12 +181,26 @@ export function TrackList({
               {formatDuration(track.durationMs)}
             </span>
 
-            {/* 行内操作：默认隐藏，hover 才出现，列表才不会被按钮塞满 */}
+            {/* 行内操作：默认隐藏，hover 或当前播放时出现 */}
             <div
-              className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100"
+              className={cx(
+                'flex shrink-0 items-center gap-0.5 transition-opacity focus-within:opacity-100',
+                isCurrent ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
+              )}
               onClick={(e) => e.stopPropagation()}
               role="presentation"
             >
+              <IconButton
+                size="sm"
+                label={isCurrent && isPlaying ? '暂停' : '试听播放'}
+                onClick={() => {
+                  if (isCurrent) togglePlay();
+                  else void play(track, tracks);
+                }}
+                className={isCurrent ? 'text-[var(--accent)]' : undefined}
+              >
+                {isCurrent && isPlaying ? <IconPause size={14} /> : <IconPlay size={14} />}
+              </IconButton>
               {renderTrailing?.(track, index)}
               {onInspect ? (
                 <IconButton size="sm" label="看看能不能下" onClick={() => onInspect(track)}>

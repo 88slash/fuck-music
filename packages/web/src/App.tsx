@@ -21,6 +21,8 @@ import { LibraryView } from './views/LibraryView.tsx';
 import { ConvertView } from './views/ConvertView.tsx';
 import { SettingsView } from './views/SettingsView.tsx';
 import { TaskPanel } from './views/TaskDock.tsx';
+import { PlayerBar } from './ui/PlayerBar.tsx';
+import { usePlayer } from './lib/player-context.tsx';
 
 /**
  * 应用外壳。
@@ -42,6 +44,7 @@ const TABS: { id: Tab; label: string; icon: React.ReactElement }[] = [
 
 export function App(): React.ReactElement {
   const { theme, setTheme, health, settings } = useApp();
+  const { currentTrack, queue, togglePlay, next, prev } = usePlayer();
   const toast = useToast();
   const taskState = useTaskStream();
 
@@ -76,11 +79,31 @@ export function App(): React.ReactElement {
         setTab(TABS[idx - 1]!.id);
         return;
       }
-      if (e.key === '`') setDockOpen((v) => !v);
+      if (e.key === '`') {
+        setDockOpen((v) => !v);
+        return;
+      }
+      // 空格键切换播放/暂停
+      if (e.code === 'Space') {
+        e.preventDefault();
+        togglePlay();
+        return;
+      }
+      // Cmd/Ctrl + 左右键切歌
+      if ((e.metaKey || e.ctrlKey) && e.key === 'ArrowRight') {
+        e.preventDefault();
+        next();
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key === 'ArrowLeft') {
+        e.preventDefault();
+        prev();
+        return;
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [togglePlay, next, prev]);
 
   /* ---------------- 下载入口 ---------------- */
 
@@ -261,8 +284,14 @@ export function App(): React.ReactElement {
         mode="popover"
       />
 
-      {/* 内容主体：每次切换 Tab 触发顺滑淡入微动效 */}
-      <main key={tab} className="relative z-10 mx-auto min-h-0 w-full max-w-[1600px] flex-1 px-4 pb-3 animate-fade-in">
+      {/* 内容主体：每次切换 Tab 触发顺滑淡入微动效，若底栏出现则预留安全高度 */}
+      <main
+        key={tab}
+        className={cx(
+          'relative z-10 mx-auto min-h-0 w-full max-w-[1600px] flex-1 px-4 animate-fade-in transition-all duration-200',
+          currentTrack || queue.length > 0 ? 'pb-24' : 'pb-3',
+        )}
+      >
         {tab === 'search' ? (
           <SearchView onDownloadTracks={requestDownload} onAddToPlaylist={setPendingAdd} />
         ) : tab === 'import' ? (
@@ -302,6 +331,9 @@ export function App(): React.ReactElement {
           setLibraryToken((v) => v + 1);
         }}
       />
+
+      {/* 常驻吸底毛玻璃播放器条 */}
+      <PlayerBar onRequestDownload={(tracks) => requestDownload(tracks)} />
     </div>
   );
 }

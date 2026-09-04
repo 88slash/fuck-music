@@ -56,7 +56,7 @@ export function DirPickerInput({
     } catch (err: unknown) {
       const e = err instanceof ApiError ? err : null;
       // 如果唤起系统原生弹窗失败，自动打开内置网页目录浏览器
-      toast.warn(e?.message ?? '无法唤起系统选择框，已打开内置目录浏览');
+      toast.info(e?.message ?? '无法唤起系统选择框，已打开内置目录浏览');
       openBrowser(value || undefined);
     } finally {
       setLoading(false);
@@ -100,7 +100,6 @@ export function DirPickerInput({
         <Button
           type="button"
           size="md"
-          variant="secondary"
           loading={loading}
           icon={<IconFolder size={14} />}
           onClick={() => void handleNativeChoose()}
@@ -126,7 +125,6 @@ export function DirPickerInput({
                   toast.ok(`已切换至「${item.label}」`, item.path);
                   onSelectCallback?.(item.path);
                 }}
-                className="text-[11px]"
               >
                 {item.label}
               </Chip>
@@ -138,6 +136,7 @@ export function DirPickerInput({
       {/* 备用内置目录浏览器模态框 */}
       {browserOpen ? (
         <Modal
+          open={browserOpen}
           title="选择文件夹"
           onClose={() => setBrowserOpen(false)}
           footer={

@@ -206,3 +206,81 @@ export const IconSpinner = ({ size = 18, ...rest }: IconProps) => (
     />
   </svg>
 );
+
+export const IconPrev = (p: IconProps) => (
+  <Svg {...p}>
+    <polygon points="19 20 9 12 19 4 19 20" fill="currentColor" stroke="none" />
+    <line x1="5" y1="4" x2="5" y2="20" strokeWidth={2.4} />
+  </Svg>
+);
+
+export const IconNext = (p: IconProps) => (
+  <Svg {...p}>
+    <polygon points="5 4 15 12 5 20 5 4" fill="currentColor" stroke="none" />
+    <line x1="19" y1="4" x2="19" y2="20" strokeWidth={2.4} />
+  </Svg>
+);
+
+export const IconRepeat = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="m17 1 4 4-4 4" />
+    <path d="M3 11V9a4 4 0 0 1 4-4h14" />
+    <path d="m7 23-4-4 4-4" />
+    <path d="M21 13v2a4 4 0 0 1-4 4H3" />
+  </Svg>
+);
+
+export const IconRepeatOne = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="m17 1 4 4-4 4" />
+    <path d="M3 11V9a4 4 0 0 1 4-4h14" />
+    <path d="m7 23-4-4 4-4" />
+    <path d="M21 13v2a4 4 0 0 1-4 4H3" />
+    <path d="M11 10h1v4" />
+  </Svg>
+);
+
+export const IconShuffle = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.6-8.6c.8-1.1 2-1.7 3.3-1.7H22" />
+    <path d="m18 2 4 4-4 4" />
+    <path d="M2 6h1.4c1.3 0 2.5.6 3.3 1.7l2 2.6" />
+    <path d="m14 13.7 1.3 1.6c.8 1.1 2 1.7 3.3 1.7H22" />
+    <path d="m18 22 4-4-4-4" />
+  </Svg>
+);
+
+export const IconVolume = (p: IconProps) => (
+  <Svg {...p}>
+    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" stroke="none" />
+    <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+    <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+  </Svg>
+);
+
+export const IconVolumeMute = (p: IconProps) => (
+  <Svg {...p}>
+    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" stroke="none" />
+    <line x1="23" y1="9" x2="17" y2="15" />
+    <line x1="17" y1="9" x2="23" y2="15" />
+  </Svg>
+);
+
+export const IconListMusic = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M21 15V6" />
+    <path d="M18.5 18a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z" />
+    <path d="M12 12H3" />
+    <path d="M16 6H3" />
+    <path d="M12 18H3" />
+  </Svg>
+);
+
+export const IconMusic = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M9 18V5l12-2v13" />
+    <circle cx="6" cy="18" r="3" />
+    <circle cx="18" cy="16" r="3" />
+  </Svg>
+);
+

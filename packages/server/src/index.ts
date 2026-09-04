@@ -12,6 +12,7 @@ import { registerCatalogRoutes } from './api/routes-catalog.js';
 import { registerLibraryRoutes } from './api/routes-library.js';
 import { registerTaskRoutes } from './api/routes-tasks.js';
 import { registerSettingsRoutes } from './api/routes-settings.js';
+import { registerPlayerRoutes } from './api/routes-player.js';
 import { wireAutoConvert } from './audio/service.js';
 import { flushLibrary } from './features/library.js';
 import { getFfmpeg } from './audio/ffmpeg.js';
@@ -65,6 +66,7 @@ async function main(): Promise<void> {
   registerLibraryRoutes(app);
   registerTaskRoutes(app);
   registerSettingsRoutes(app);
+  registerPlayerRoutes(app);
 
   /* ---------------------------------------------------------------- *
    * 前端静态资源

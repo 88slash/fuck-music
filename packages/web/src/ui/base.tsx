@@ -519,19 +519,27 @@ export function ToastProvider({ children }: { children: ReactNode }): React.Reac
   return (
     <ToastContext.Provider value={apiValue}>
       {children}
-      <div className="pointer-events-none fixed bottom-4 left-1/2 z-100 flex w-full max-w-md -translate-x-1/2 flex-col items-center gap-2 px-4">
+      <div className="pointer-events-none fixed top-[68px] left-1/2 z-100 flex -translate-x-1/2 flex-col items-center gap-2 px-4 max-w-[90vw]">
         {items.map((t) => (
           <div
             key={t.id}
-            className="glass-strong animate-fade-up pointer-events-auto flex w-full items-start gap-2.5 rounded-[13px] px-3.5 py-2.5"
+            className={cx(
+              'glass-strong animate-fade-down pointer-events-auto flex items-center gap-2.5 shadow-2xl border border-white/10 text-white select-none',
+              t.detail ? 'rounded-[16px] px-4 py-2.5 items-start max-w-md w-full' : 'rounded-full px-4 py-2 w-auto',
+            )}
+            style={{
+              backdropFilter: 'blur(24px) saturate(180%)',
+              WebkitBackdropFilter: 'blur(24px) saturate(180%)',
+              boxShadow: '0 12px 32px -4px rgba(0, 0, 0, 0.6), 0 0 0 1px var(--glass-border-strong)',
+            }}
           >
-            <span className="mt-0.5 shrink-0" style={{ color: color[t.kind] }}>
+            <span className={cx('shrink-0', t.detail ? 'mt-0.5' : '')} style={{ color: color[t.kind] }}>
               {icon[t.kind]}
             </span>
             <div className="min-w-0 flex-1">
-              <div className="text-[12.5px]">{t.text}</div>
+              <div className="text-[12.5px] font-medium leading-tight whitespace-nowrap">{t.text}</div>
               {t.detail ? (
-                <div className="text-dim mt-0.5 text-[11.5px] leading-snug">{t.detail}</div>
+                <div className="text-dim mt-0.5 text-[11.5px] leading-snug whitespace-normal">{t.detail}</div>
               ) : null}
             </div>
           </div>

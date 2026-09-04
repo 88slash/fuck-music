@@ -1,5 +1,6 @@
 import type {
   AppSettings,
+  AudioSource,
   Batch,
   ConvertProfile,
   PlatformId,
@@ -353,4 +354,17 @@ export const api = {
 
   browseDir: (path?: string) =>
     call<{ current: string; parent?: string; dirs: string[] }>('POST', '/api/fs/browse-dir', { path }),
+
+  /* ---------------- 播放器 ---------------- */
+
+  resolvePlayAudio: (track: Track, quality?: Quality) =>
+    call<{
+      found: boolean;
+      trail: string[];
+      source: AudioSource;
+      streamUrl: string;
+    }>('POST', '/api/player/resolve', { track, quality }),
+
+  localAudioStreamUrl: (filePath: string) =>
+    `/api/player/file?path=${encodeURIComponent(filePath)}`,
 };
