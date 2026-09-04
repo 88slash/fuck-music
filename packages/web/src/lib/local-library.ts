@@ -47,6 +47,16 @@ function dedupeTracks(tracks: Track[]): Track[] {
   return out;
 }
 
+/** 获取歌单中最近一次添加且具有有效封面的歌曲封面 */
+export function getLatestCover(tracks?: Track[]): string | undefined {
+  if (!tracks || !tracks.length) return undefined;
+  for (let i = tracks.length - 1; i >= 0; i--) {
+    const c = tracks[i]?.cover?.trim();
+    if (c) return c;
+  }
+  return undefined;
+}
+
 /** 获取所有本地歌单摘要列表，按更新时间倒序排列 */
 export async function listLocalPlaylists(): Promise<
   (PlaylistSummary & {
@@ -64,20 +74,23 @@ export async function listLocalPlaylists(): Promise<
       const req = store.getAll();
       req.onsuccess = () => {
         const all = (req.result as StoredPlaylist[]) || [];
-        const summaries = all.map((p) => ({
-          id: p.id,
-          platform: p.platform,
-          name: p.name,
-          ...(p.cover ? { cover: p.cover } : {}),
-          ...(p.creator ? { creator: p.creator } : {}),
-          trackCount: p.tracks?.length || 0,
-          ...(p.description ? { description: p.description } : {}),
-          ...(p.webUrl ? { webUrl: p.webUrl } : {}),
-          savedAt: p.savedAt,
-          updatedAt: p.updatedAt,
-          sourceKind: p.sourceKind,
-          localKey: p.localKey,
-        }));
+        const summaries = all.map((p) => {
+          const cover = getLatestCover(p.tracks) || p.cover;
+          return {
+            id: p.id,
+            platform: p.platform,
+            name: p.name,
+            ...(cover ? { cover } : {}),
+            ...(p.creator ? { creator: p.creator } : {}),
+            trackCount: p.tracks?.length || 0,
+            ...(p.description ? { description: p.description } : {}),
+            ...(p.webUrl ? { webUrl: p.webUrl } : {}),
+            savedAt: p.savedAt,
+            updatedAt: p.updatedAt,
+            sourceKind: p.sourceKind,
+            localKey: p.localKey,
+          };
+        });
         summaries.sort((a, b) => b.updatedAt - a.updatedAt);
         resolve(summaries);
       };
@@ -101,6 +114,10 @@ export async function getLocalPlaylist(key: string): Promise<StoredPlaylist> {
       if (!p) {
         return reject(new Error(`歌单未找到: ${key}`));
       }
+      const cover = getLatestCover(p.tracks) || p.cover;
+      if (cover) {
+        p.cover = cover;
+      }
       resolve(p);
     };
     req.onerror = () => reject(req.error);
@@ -121,10 +138,14 @@ export async function saveLocalPlaylist(
     // 首次创建
   }
 
+  const tracks = dedupeTracks(playlist.tracks || []);
+  const cover = getLatestCover(tracks) || playlist.cover;
+
   const stored: StoredPlaylist = {
     ...playlist,
-    tracks: dedupeTracks(playlist.tracks || []),
-    trackCount: playlist.tracks?.length || 0,
+    ...(cover ? { cover } : {}),
+    tracks,
+    trackCount: tracks.length,
     savedAt: existing ? existing.savedAt : now,
     updatedAt: now,
     sourceKind: source.kind,
@@ -147,12 +168,15 @@ export async function createLocalPlaylist(name: string, tracks: Track[] = []): P
   const id = `local_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
   const key = localKey('local' as PlatformId, id);
   const now = Date.now();
+  const dedupedTracks = dedupeTracks(tracks);
+  const cover = getLatestCover(dedupedTracks);
   const stored: StoredPlaylist = {
     id,
     platform: 'local' as PlatformId,
     name: name.trim() || '新歌单',
-    tracks: dedupeTracks(tracks),
-    trackCount: tracks.length,
+    ...(cover ? { cover } : {}),
+    tracks: dedupedTracks,
+    trackCount: dedupedTracks.length,
     savedAt: now,
     updatedAt: now,
     sourceKind: 'manual',
@@ -207,6 +231,11 @@ export async function addTracksToLocalPlaylist(
   p.tracks = dedupeTracks([...p.tracks, ...tracks]);
   p.trackCount = p.tracks.length;
   p.updatedAt = Date.now();
+  // 歌单封面用最近一次添加的音乐的封面
+  const cover = getLatestCover(p.tracks);
+  if (cover) {
+    p.cover = cover;
+  }
   const added = p.tracks.length - initialCount;
 
   const db = await openLibraryDB();
@@ -228,6 +257,8 @@ export async function removeTracksFromLocalPlaylist(key: string, trackKeys: stri
   p.tracks = p.tracks.filter((t) => !removeSet.has(trackKey(t)) && !removeSet.has(t.id));
   p.trackCount = p.tracks.length;
   p.updatedAt = Date.now();
+  // 重新同步最近有效封面
+  p.cover = getLatestCover(p.tracks);
 
   const db = await openLibraryDB();
   await new Promise((resolve, reject) => {

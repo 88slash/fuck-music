@@ -23,6 +23,7 @@ import {
 } from '../ui/base.tsx';
 import {
   IconDownload,
+  IconEdit,
   IconExport,
   IconLibrary,
   IconPlay,
@@ -138,7 +139,40 @@ export function LibraryView({
   const [deleteTarget, setDeleteTarget] = useState<{ key: string; name: string } | null>(null);
   const [deleting, setDeleting] = useState(false);
 
+  const [renameTarget, setRenameTarget] = useState<{ key: string; name: string } | null>(null);
+  const [renameValue, setRenameValue] = useState('');
+  const [renaming, setRenaming] = useState(false);
+
   /* ---------------- 操作 ---------------- */
+
+  const openRename = (key: string, currentName: string): void => {
+    setRenameTarget({ key, name: currentName });
+    setRenameValue(currentName);
+  };
+
+  const confirmRename = async (e?: React.FormEvent): Promise<void> => {
+    e?.preventDefault();
+    if (!renameTarget) return;
+    const newName = renameValue.trim();
+    if (!newName) {
+      toast.error('歌单名称不能为空');
+      return;
+    }
+    setRenaming(true);
+    try {
+      await api.renamePlaylist(renameTarget.key, newName);
+      toast.ok('歌单已重命名', newName);
+      if (activeKey === renameTarget.key) {
+        setDetail((prev) => (prev ? { ...prev, name: newName } : prev));
+      }
+      setRenameTarget(null);
+      await loadList();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : '重命名失败');
+    } finally {
+      setRenaming(false);
+    }
+  };
 
   const confirmDelete = async (): Promise<void> => {
     if (!deleteTarget) return;
@@ -212,6 +246,7 @@ export function LibraryView({
               {filteredList.map((p) => {
                 const meta = PLATFORMS[p.platform];
                 const active = activeKey === p.localKey;
+                const itemCover = p.cover || (active && detail?.cover ? detail.cover : undefined);
                 return (
                   <button
                     key={p.localKey}
@@ -223,9 +258,9 @@ export function LibraryView({
                     )}
                     style={active ? { background: 'var(--glass-bg)' } : undefined}
                   >
-                    {p.cover ? (
+                    {itemCover ? (
                       <img
-                        src={p.cover}
+                        src={itemCover}
                         alt=""
                         loading="lazy"
                         referrerPolicy="no-referrer"
@@ -285,12 +320,20 @@ export function LibraryView({
                     src={detail.cover}
                     alt=""
                     referrerPolicy="no-referrer"
-                    className="size-16 shrink-0 rounded-[11px] object-cover"
+                    className="size-16 shrink-0 rounded-[11px] object-cover shadow-sm"
                   />
                 ) : null}
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
                     <h2 className="truncate-1 text-[15px] font-semibold">{detail.name}</h2>
+                    <IconButton
+                      size="sm"
+                      label="重命名歌单"
+                      className="opacity-60 hover:opacity-100 transition-opacity"
+                      onClick={() => openRename(activeKey, detail.name)}
+                    >
+                      <IconEdit size={13} />
+                    </IconButton>
                     <Tag color={PLATFORMS[detail.platform].color}>{PLATFORMS[detail.platform].name}</Tag>
                   </div>
                   <div className="text-faint mt-1 text-[11.5px]">
@@ -326,6 +369,12 @@ export function LibraryView({
                   >
                     下载全部
                   </Button>
+                  <IconButton
+                    label="重命名歌单"
+                    onClick={() => openRename(activeKey, detail.name)}
+                  >
+                    <IconEdit size={15} />
+                  </IconButton>
                   <IconButton
                     label="回源刷新"
                     loading={working}
@@ -439,6 +488,50 @@ export function LibraryView({
         }}
         onConfirm={confirmDelete}
       />
+
+      {/* 重命名歌单弹窗 */}
+      {renameTarget ? (
+        <Modal
+          open={Boolean(renameTarget)}
+          title="重命名歌单"
+          onClose={() => {
+            if (!renaming) setRenameTarget(null);
+          }}
+          footer={
+            <div className="flex w-full justify-end gap-2">
+              <Button
+                variant="ghost"
+                onClick={() => setRenameTarget(null)}
+                disabled={renaming}
+              >
+                取消
+              </Button>
+              <Button
+                variant="primary"
+                loading={renaming}
+                disabled={!renameValue.trim() || renameValue.trim() === renameTarget.name}
+                onClick={() => void confirmRename()}
+              >
+                保存
+              </Button>
+            </div>
+          }
+        >
+          <form onSubmit={(e) => void confirmRename(e)} className="space-y-3">
+            <div>
+              <label className="text-dim mb-1.5 block text-[12px] font-medium">歌单名称</label>
+              <Input
+                autoFocus
+                value={renameValue}
+                onChange={(e) => setRenameValue(e.target.value)}
+                placeholder="请输入新的歌单名称"
+                disabled={renaming}
+                className="w-full"
+              />
+            </div>
+          </form>
+        </Modal>
+      ) : null}
     </div>
   );
 }
