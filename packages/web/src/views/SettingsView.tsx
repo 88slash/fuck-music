@@ -22,6 +22,14 @@ import {
   cx,
 } from '../ui/base.tsx';
 import { DirPickerInput } from '../ui/DirPickerInput.tsx';
+import {
+  IconFolder,
+  IconImport,
+  IconPlugin,
+  IconPlus,
+  IconRefresh,
+  IconTrash,
+} from '../ui/icons.tsx';
 import { getStoredDirName, storeDownloadDirHandle, clearStoredDownloadDirHandle } from '../lib/dir-handle.ts';
 
 /**
@@ -41,21 +49,21 @@ export function SettingsView(): React.ReactElement {
 
   const [localDirName, setLocalDirName] = useState(() => getStoredDirName());
 
-  const rawDl = value('downloadDir') || '';
-  const currentDlDir = localDirName || (rawDl.includes('/app/data') ? '' : rawDl);
-
   useEffect(() => {
     setDraft({});
   }, [settings]);
 
-  if (!settings) return <Loading label="读取设置" />;
-
   const value = <K extends keyof AppSettings>(key: K): AppSettings[K] =>
-    (draft[key] !== undefined ? draft[key] : settings[key]) as AppSettings[K];
+    (draft[key] !== undefined ? draft[key] : settings ? settings[key] : ('' as any)) as AppSettings[K];
 
   const set = <K extends keyof AppSettings>(key: K, v: AppSettings[K]): void => {
     setDraft((d) => ({ ...d, [key]: v }));
   };
+
+  const rawDl = value('downloadDir') || '';
+  const currentDlDir = localDirName || (rawDl.includes('/app/data') ? '' : rawDl);
+
+  if (!settings) return <Loading label="读取设置" />;
 
   const dirty = Object.keys(draft).length > 0;
 

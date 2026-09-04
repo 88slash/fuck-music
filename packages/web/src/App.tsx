@@ -39,6 +39,21 @@ import {
 
 type Tab = 'search' | 'import' | 'library' | 'convert' | 'tasks' | 'settings';
 
+const VALID_TABS: Tab[] = ['search', 'import', 'library', 'convert', 'tasks', 'settings'];
+
+function getTabFromUrl(): Tab {
+  if (typeof window === 'undefined') return 'search';
+  // 1. 优先读取 hash，例如 #/settings 或 #settings
+  const hash = window.location.hash.replace(/^#\/?/, '').trim().toLowerCase();
+  if (VALID_TABS.includes(hash as Tab)) return hash as Tab;
+
+  // 2. 其次读取 pathname，例如 /settings 或 /convert
+  const path = window.location.pathname.replace(/^\/+/, '').split('/')[0]?.trim().toLowerCase();
+  if (path && VALID_TABS.includes(path as Tab)) return path as Tab;
+
+  return 'search';
+}
+
 const TABS: { id: Tab; label: string; icon: React.ReactElement }[] = [
   { id: 'search', label: '搜索', icon: <IconSearch size={16.5} /> },
   { id: 'import', label: '导入', icon: <IconImport size={16.5} /> },
@@ -54,9 +69,35 @@ export function App(): React.ReactElement {
   const toast = useToast();
   const taskState = useTaskStream();
 
-  const [tab, setTab] = useState<Tab>('search');
+  const [tab, setTab] = useState<Tab>(() => getTabFromUrl());
   const [dockOpen, setDockOpen] = useState(false);
   const [libraryToken, setLibraryToken] = useState(0);
+
+  const switchTab = useCallback((nextTab: Tab, replace = false) => {
+    setTab(nextTab);
+    if (typeof window === 'undefined') return;
+    const targetPath = nextTab === 'search' ? '/' : `/${nextTab}`;
+    if (window.location.pathname !== targetPath) {
+      if (replace) {
+        window.history.replaceState(null, '', targetPath);
+      } else {
+        window.history.pushState(null, '', targetPath);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    const onLocationChange = (): void => {
+      const current = getTabFromUrl();
+      setTab(current);
+    };
+    window.addEventListener('popstate', onLocationChange);
+    window.addEventListener('hashchange', onLocationChange);
+    return () => {
+      window.removeEventListener('popstate', onLocationChange);
+      window.removeEventListener('hashchange', onLocationChange);
+    };
+  }, []);
 
   /* 下载确认与「加入歌单」两个跨页面的对话框放在外壳层 */
   const [pendingDownload, setPendingDownload] = useState<{ tracks: Track[]; name?: string; playlistName?: string } | null>(null);
@@ -74,7 +115,7 @@ export function App(): React.ReactElement {
 
       if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
         e.preventDefault();
-        setTab('search');
+        switchTab('search');
         return;
       }
       if (typing) return;
@@ -82,7 +123,7 @@ export function App(): React.ReactElement {
       // 数字键 1-6 切页面
       const idx = Number(e.key);
       if (idx >= 1 && idx <= TABS.length) {
-        setTab(TABS[idx - 1]!.id);
+        switchTab(TABS[idx - 1]!.id);
         return;
       }
       if (e.key === '`') {
@@ -161,7 +202,7 @@ export function App(): React.ReactElement {
         <div className="flex flex-1 items-center justify-start">
           <BrandLogo
             size="md"
-            onClick={() => setTab('search')}
+            onClick={() => switchTab('search')}
           />
         </div>
 
@@ -185,7 +226,7 @@ export function App(): React.ReactElement {
                   closestTab = TABS[idx]?.id ?? null;
                 }
               });
-              if (closestTab) setTab(closestTab);
+              if (closestTab) switchTab(closestTab);
             }
           }}
         >
@@ -196,7 +237,7 @@ export function App(): React.ReactElement {
               <button
                 key={t.id}
                 type="button"
-                onClick={() => setTab(t.id)}
+                onClick={() => switchTab(t.id)}
                 title={`${t.label}（快捷键 ${i + 1}）`}
                 className={cx(
                   'group relative flex h-9 items-center rounded-full px-4 text-[13.5px] font-medium transition-all duration-200 cursor-pointer select-none',
@@ -230,7 +271,7 @@ export function App(): React.ReactElement {
         {/* 右侧：功能控制区 */}
         <div className="flex flex-1 items-center justify-end gap-2.5">
           {health && !health.ffmpeg.available ? (
-            <button type="button" onClick={() => setTab('settings')}>
+            <button type="button" onClick={() => switchTab('settings')}>
               <Tag color="var(--warn)" title="转码功能需要 ffmpeg">
                 缺 ffmpeg
               </Tag>
