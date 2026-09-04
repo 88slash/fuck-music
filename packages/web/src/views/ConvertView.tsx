@@ -71,6 +71,35 @@ export function ConvertView({ onOpenDock }: { onOpenDock: () => void }): React.R
   const activeProfile = profiles.find((p) => p.id === profileId);
   const ffmpegOk = health?.ffmpeg.available === true;
 
+  const handleLocalFilesSelected = (selectedFiles: File[], dirName: string) => {
+    const audioExts = new Set(['mp3', 'flac', 'wav', 'm4a', 'aac', 'ogg', 'opus', 'wma', 'ape', 'dsf', 'dff']);
+    const list: ScannedFile[] = selectedFiles
+      .filter((f) => {
+        const ext = f.name.split('.').pop()?.toLowerCase() || '';
+        return audioExts.has(ext);
+      })
+      .map((f) => {
+        const ext = f.name.split('.').pop()?.toLowerCase() || '';
+        return {
+          path: f.name,
+          name: f.name,
+          ext,
+          sizeBytes: f.size,
+          modifiedAt: f.lastModified,
+        };
+      });
+
+    setFiles(list);
+    setSelected(new Set(list.map((f) => f.path)));
+    setInfo({});
+    setError(null);
+    if (list.length > 0) {
+      toast.ok(`已选择本地文件夹「${dirName}」`, `找到音频文件 ${list.length} 首`);
+    } else {
+      toast.info(`文件夹「${dirName}」中未找到支持的音频文件`);
+    }
+  };
+
   /* ---------------- 扫描 ---------------- */
 
   const scan = useCallback(
@@ -193,9 +222,9 @@ export function ConvertView({ onOpenDock }: { onOpenDock: () => void }): React.R
           <DirPickerInput
             value={dir}
             onChange={(next) => setDir(next)}
-            placeholder="/Users/you/Music 或 ~/Downloads"
+            placeholder="点击右侧选择电脑本地文件夹，或输入路径..."
             ariaLabel="扫描目录"
-            onSelectCallback={(selected) => void scan(selected)}
+            onFilesSelected={handleLocalFilesSelected}
           />
 
           {files.length > 0 ? (

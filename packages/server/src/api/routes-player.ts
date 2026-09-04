@@ -1,5 +1,5 @@
 import { createReadStream, existsSync, statSync } from 'node:fs';
-import { extname, resolve } from 'node:path';
+import { extname, resolve, basename } from 'node:path';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { fetch as undiciFetch } from 'undici';
 import { z } from 'zod';
@@ -179,12 +179,13 @@ export function registerPlayerRoutes(app: FastifyInstance): void {
 
   /**
    * 3. 本地已下载音频文件流：
-   * 支持已完成任务或者本地歌单中的本地文件直接播放
+   * 支持已完成任务或者本地歌单中的本地文件直接播放或下载到浏览器
    */
   app.get('/api/player/file', async (req: FastifyRequest, reply: FastifyReply) => {
     const q = parse(
       z.object({
         path: z.string().min(1, '路径不能为空'),
+        download: z.string().optional(),
       }),
       req.query,
     );
@@ -224,6 +225,11 @@ export function registerPlayerRoutes(app: FastifyInstance): void {
     const fileSize = stat.size;
     const range = req.headers.range;
     const mimeType = getAudioMime(filePath);
+
+    if (q.download) {
+      const filename = basename(filePath);
+      reply.header('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`);
+    }
 
     if (range) {
       const parts = range.replace(/bytes=/, '').split('-');
