@@ -254,6 +254,21 @@ export const api = {
       };
     }>('POST', '/api/resolve/preview', { track, quality, crossPlatform }),
 
+  resolveTrack: (track: Track, quality?: Quality) =>
+    call<{
+      found: boolean;
+      trail: string[];
+      source: {
+        url: string;
+        quality: Quality;
+        format: string;
+        resolvedBy: string;
+        matchedFrom?: { platform: PlatformId; title: string; artists: string[]; score: number };
+        headers?: Record<string, string>;
+      };
+      streamUrl: string;
+    }>('POST', '/api/player/resolve', { track, quality }),
+
   /* ---------------- 转码 ---------------- */
 
   profiles: () =>

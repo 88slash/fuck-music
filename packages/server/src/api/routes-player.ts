@@ -102,6 +102,8 @@ export function registerPlayerRoutes(app: FastifyInstance): void {
         url: z.string().url('必须是合法的 URL'),
         headers: z.string().optional(),
         format: z.string().optional(),
+        download: z.string().optional(),
+        filename: z.string().optional(),
       }),
       req.query,
     );
@@ -156,6 +158,11 @@ export function registerPlayerRoutes(app: FastifyInstance): void {
       reply.header('content-type', mimeType);
       reply.header('accept-ranges', 'bytes');
       reply.header('cache-control', 'public, max-age=3600');
+
+      if (q.download) {
+        const dlName = q.filename || `music.${q.format || 'mp3'}`;
+        reply.header('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent(dlName)}`);
+      }
 
       const cl = upstream.headers.get('content-length');
       if (cl) reply.header('content-length', cl);

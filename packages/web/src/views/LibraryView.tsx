@@ -33,6 +33,7 @@ import {
 import { SelectionBar, TrackList } from '../ui/TrackList.tsx';
 import { InspectDialog } from './InspectDialog.tsx';
 import { usePlayer } from '../lib/player-context.tsx';
+import { ensureDownloadDirOrPrompt, downloadTracksToClient } from '../lib/dir-handle.ts';
 
 /**
  * 歌单库。左边列表、右边详情的两栏布局。
@@ -522,23 +523,45 @@ function DownloadDialog({
       : playlist.tracks.length;
 
   const start = async (): Promise<void> => {
-    setBusy(true);
-    try {
-      const res = await api.downloadPlaylist(localKey, {
-        quality,
-        crossPlatform,
-        skipUnavailable,
-        autoConvertProfileId: convertId || null,
-        ...(selectedKeys ? { trackKeys: selectedKeys } : {}),
-      });
-      toast.ok(`已加入下载队列`, `${res.total} 首，进度看底部任务条`);
-      onStarted();
-    } catch (err) {
-      const e = err instanceof ApiError ? err : null;
-      toast.error(e?.message ?? '加入队列失败', e?.hint);
-    } finally {
-      setBusy(false);
+    // 1. 确保已选择本地目录；若未配置，先让用户选择！
+    const dirRes = await ensureDownloadDirOrPrompt();
+    if (dirRes.canceled) {
+      toast.info('已取消选择下载路径');
+      return;
     }
+
+    setBusy(true);
+    onClose();
+
+    const tracksToDownload = selectedKeys
+      ? playlist.tracks.filter((t) => selectedKeys.includes(trackKey(t)) || selectedKeys.includes(t.id))
+      : skipUnavailable
+        ? playlist.tracks.filter((t) => !t.unavailable)
+        : playlist.tracks;
+
+    toast.ok(`开始下载 ${tracksToDownload.length} 首歌曲`, '正在逐首下载并保存到本地电脑...');
+
+    void downloadTracksToClient(tracksToDownload, {
+      quality,
+      playlistName: playlist.name,
+      dirHandle: dirRes.handle,
+      onProgress: (done, total, cur) => {
+        toast.ok(`正在下载 (${done}/${total})`, cur.title);
+      },
+    })
+      .then((summary) => {
+        if (summary.failedCount === 0) {
+          toast.ok('下载完成', `共 ${summary.successCount} 首歌曲已保存到电脑`);
+        } else {
+          toast.warn('下载完成（部分失败）', `成功 ${summary.successCount} 首，失败 ${summary.failedCount} 首`);
+        }
+      })
+      .catch((err) => {
+        toast.error('批量下载异常', err?.message);
+      })
+      .finally(() => {
+        setBusy(false);
+      });
   };
 
   return (

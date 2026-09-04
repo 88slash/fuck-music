@@ -24,6 +24,11 @@ import { TaskPanel } from './views/TaskDock.tsx';
 import { PlayerBar } from './ui/PlayerBar.tsx';
 import { usePlayer } from './lib/player-context.tsx';
 import { BrandLogo } from './ui/BrandLogo.tsx';
+import {
+  ensureDownloadDirOrPrompt,
+  downloadTrackToClient,
+  downloadTracksToClient,
+} from './lib/dir-handle.ts';
 
 /**
  * 应用外壳。
@@ -109,32 +114,36 @@ export function App(): React.ReactElement {
   /* ---------------- 下载入口 ---------------- */
 
   const requestDownload = useCallback(
-    (tracks: Track[], name?: string, playlistName?: string) => {
+    async (tracks: Track[], name?: string, playlistName?: string) => {
       if (!tracks.length) {
         toast.error('没有选中任何歌曲');
         return;
       }
-      // 单首直接下，不弹窗打断；多首才确认一下参数
+      // 单首直接下载到用户本地电脑：先确保配置了下载目录
       if (tracks.length === 1) {
-        void api
-          .download({
-            tracks,
-            ...(name ? { name } : {}),
-            ...(playlistName ? { playlistName } : {}),
-          })
-          .then(() => {
-            toast.ok('已加入下载队列', tracks[0]!.title);
-            setDockOpen(true);
-          })
-          .catch((err: unknown) => {
-            const e = err instanceof ApiError ? err : null;
-            toast.error(e?.message ?? '加入队列失败', e?.hint);
-          });
+        const track = tracks[0]!;
+        const dirRes = await ensureDownloadDirOrPrompt();
+        if (dirRes.canceled) {
+          toast.info('已取消下载');
+          return;
+        }
+
+        toast.ok('开始下载', track.title);
+        try {
+          const res = await downloadTrackToClient(track, settings?.preferredQuality, dirRes.handle);
+          if (res.ok) {
+            toast.ok('下载完成', `已保存：${res.filename}`);
+          } else {
+            toast.error('下载失败', res.error);
+          }
+        } catch (err: any) {
+          toast.error('下载失败', err?.message || '未知错误');
+        }
         return;
       }
       setPendingDownload({ tracks, ...(name ? { name } : {}), ...(playlistName ? { playlistName } : {}) });
     },
-    [toast],
+    [toast, settings],
   );
 
   /* ---------------- 渲染 ---------------- */
@@ -363,24 +372,39 @@ function BatchDownloadDialog({
   const naCount = request.tracks.filter((t) => t.unavailable).length;
 
   const start = async (): Promise<void> => {
-    setBusy(true);
-    try {
-      const res = await api.download({
-        tracks: request.tracks,
-        ...(request.name ? { name: request.name } : {}),
-        ...(request.playlistName ? { playlistName: request.playlistName } : {}),
-        quality,
-        crossPlatform,
-        autoConvertProfileId: convertId || null,
-      });
-      toast.ok('已加入下载队列', `${res.total} 首，进度看底部任务条`);
-      onStarted();
-    } catch (err) {
-      const e = err instanceof ApiError ? err : null;
-      toast.error(e?.message ?? '加入队列失败', e?.hint);
-    } finally {
-      setBusy(false);
+    // 1. 确保已选择本地目录；若未配置，先让用户选择！
+    const dirRes = await ensureDownloadDirOrPrompt();
+    if (dirRes.canceled) {
+      toast.info('已取消选择下载路径');
+      return;
     }
+
+    setBusy(true);
+    onClose();
+
+    toast.ok(`开始下载 ${request.tracks.length} 首歌曲`, '正在逐首下载并保存到本地电脑...');
+
+    void downloadTracksToClient(request.tracks, {
+      quality,
+      playlistName: request.playlistName,
+      dirHandle: dirRes.handle,
+      onProgress: (done, total, cur) => {
+        toast.ok(`正在下载 (${done}/${total})`, cur.title);
+      },
+    })
+      .then((summary) => {
+        if (summary.failedCount === 0) {
+          toast.ok('下载完成', `共 ${summary.successCount} 首歌曲已保存到电脑`);
+        } else {
+          toast.warn('下载完成（部分失败）', `成功 ${summary.successCount} 首，失败 ${summary.failedCount} 首`);
+        }
+      })
+      .catch((err) => {
+        toast.error('批量下载异常', err?.message);
+      })
+      .finally(() => {
+        setBusy(false);
+      });
   };
 
   return (

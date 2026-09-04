@@ -10,6 +10,7 @@ interface DirPickerInputProps {
   className?: string;
   onSelectCallback?: (selectedPath: string) => void;
   onFilesSelected?: (files: File[], dirName: string) => void;
+  onHandleSelected?: (handle: FileSystemDirectoryHandle) => void;
 }
 
 export function DirPickerInput({
@@ -20,6 +21,7 @@ export function DirPickerInput({
   className,
   onSelectCallback,
   onFilesSelected,
+  onHandleSelected,
 }: DirPickerInputProps): React.ReactElement {
   const toast = useToast();
   const [loading, setLoading] = useState(false);
@@ -35,9 +37,10 @@ export function DirPickerInput({
     if (typeof window !== 'undefined' && 'showDirectoryPicker' in window) {
       try {
         setLoading(true);
-        const dirHandle = await (window as any).showDirectoryPicker();
+        const dirHandle = await (window as any).showDirectoryPicker({ mode: 'readwrite' });
         const dirName = dirHandle.name;
         onChange(dirName);
+        onHandleSelected?.(dirHandle);
         toast.ok('已选择本地文件夹', dirName);
         onSelectCallback?.(dirName);
 

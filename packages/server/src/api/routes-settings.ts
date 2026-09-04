@@ -31,7 +31,7 @@ const execFileAsync = promisify(execFile);
 const platformIds = Object.keys(PLATFORMS) as [PlatformId, ...PlatformId[]];
 
 const settingsSchema = z.object({
-  downloadDir: z.string().trim().min(1).optional(),
+  downloadDir: z.string().trim().optional(),
   convertDir: z.string().trim().min(1).optional(),
   filenameTemplate: z.string().trim().min(1).max(200).optional(),
   groupByPlaylist: z.boolean().optional(),
@@ -89,7 +89,9 @@ export function registerSettingsRoutes(app: FastifyInstance): void {
       // 目录必须先能写，不然等下载到一半才报错就太晚了
       for (const key of ['downloadDir', 'convertDir'] as const) {
         const dir = patch[key];
-        if (dir) assertWritableDir(dir, key === 'downloadDir' ? '下载目录' : '转码输出目录');
+        if (dir && dir.trim().length > 0) {
+          assertWritableDir(dir, key === 'downloadDir' ? '下载目录' : '转码输出目录');
+        }
       }
       if (patch.proxy) assertProxy(patch.proxy);
       if (patch.ffmpegPath) await assertFfmpeg(patch.ffmpegPath);

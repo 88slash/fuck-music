@@ -4,7 +4,7 @@ import { DEFAULT_DOWNLOAD_DIR, DEFAULT_CONVERT_DIR, expandHome } from './paths.j
 
 function defaults(): AppSettings {
   return {
-    downloadDir: DEFAULT_DOWNLOAD_DIR,
+    downloadDir: '',
     convertDir: DEFAULT_CONVERT_DIR,
     filenameTemplate: '{artist} - {title}',
     groupByPlaylist: true,
@@ -36,14 +36,24 @@ const store = new JsonStore<AppSettings>('settings', defaults);
 
 export function getSettings(): AppSettings {
   // 与默认值合并，保证新增字段在旧配置文件上也有值
-  return { ...defaults(), ...store.get() };
+  const current = { ...defaults(), ...store.get() };
+  if (
+    current.downloadDir === '/app/data/downloads' ||
+    current.downloadDir === DEFAULT_DOWNLOAD_DIR ||
+    current.downloadDir.startsWith('/app/data')
+  ) {
+    current.downloadDir = '';
+  }
+  return current;
 }
 
 export function patchSettings(patch: Partial<AppSettings>): AppSettings {
   const next: AppSettings = { ...getSettings(), ...patch };
 
   // 目录允许用户写 ~ 或相对路径，统一展开成绝对路径再存
-  if (patch.downloadDir) next.downloadDir = expandHome(patch.downloadDir);
+  if (patch.downloadDir !== undefined) {
+    next.downloadDir = patch.downloadDir ? expandHome(patch.downloadDir) : '';
+  }
   if (patch.convertDir) next.convertDir = expandHome(patch.convertDir);
 
   next.downloadConcurrency = clampInt(next.downloadConcurrency, 1, 16);

@@ -21,8 +21,8 @@ import {
   useToast,
   cx,
 } from '../ui/base.tsx';
-import { IconFolder, IconImport, IconPlugin, IconPlus, IconRefresh, IconTrash } from '../ui/icons.tsx';
 import { DirPickerInput } from '../ui/DirPickerInput.tsx';
+import { getStoredDirName, storeDownloadDirHandle, clearStoredDownloadDirHandle } from '../lib/dir-handle.ts';
 
 /**
  * 设置页。
@@ -38,6 +38,11 @@ export function SettingsView(): React.ReactElement {
 
   const [draft, setDraft] = useState<Partial<AppSettings>>({});
   const [saving, setSaving] = useState(false);
+
+  const [localDirName, setLocalDirName] = useState(() => getStoredDirName());
+
+  const rawDl = value('downloadDir') || '';
+  const currentDlDir = localDirName || (rawDl.includes('/app/data') ? '' : rawDl);
 
   useEffect(() => {
     setDraft({});
@@ -81,11 +86,24 @@ export function SettingsView(): React.ReactElement {
                 <SectionTitle hint="文件放哪、怎么命名、遇到重名怎么办。">下载</SectionTitle>
 
                 <div className="space-y-3">
-                  <Labeled label="下载目录" hint="点击右侧「点击选择」直接唤起系统目录选择框，或点下方标签快速切换。">
+                  <Labeled label="下载目录" hint="点击右侧「点击选择」直接唤起电脑本地文件夹选择器。留空时下载歌曲将先弹出选择电脑路径。">
                     <DirPickerInput
-                      value={value('downloadDir')}
-                      onChange={(next) => set('downloadDir', next)}
-                      placeholder="~/Music/fuck-music"
+                      value={currentDlDir}
+                      onChange={(next) => {
+                        setLocalDirName(next);
+                        if (!next) void clearStoredDownloadDirHandle();
+                        set('downloadDir', next);
+                      }}
+                      onHandleSelected={(handle) => {
+                        void storeDownloadDirHandle(handle);
+                        setLocalDirName(handle.name);
+                        set('downloadDir', handle.name);
+                      }}
+                      onSelectCallback={(name) => {
+                        setLocalDirName(name);
+                        set('downloadDir', name);
+                      }}
+                      placeholder="留空（未配置时下载歌曲将先弹出选择电脑路径）"
                       ariaLabel="下载目录"
                     />
                   </Labeled>
