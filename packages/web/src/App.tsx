@@ -123,7 +123,7 @@ export function App(): React.ReactElement {
       </div>
 
       {/* 顶栏：居中大胶囊导航 + 整体放大 */}
-      <header className="relative z-10 mx-auto flex w-full max-w-[1600px] shrink-0 items-center justify-between gap-4 px-5 pt-3.5 pb-2.5">
+      <header className="relative z-40 pointer-events-auto mx-auto flex w-full max-w-[1600px] shrink-0 items-center justify-between gap-4 px-5 pt-3.5 pb-2.5">
         {/* 左侧：Logo 与品牌区 */}
         <div className="flex flex-1 items-center justify-start gap-2.5">
           <div
@@ -143,8 +143,27 @@ export function App(): React.ReactElement {
 
         {/* 中间：居中大圆角胶囊导航栏 */}
         <nav
-          className="glass nav-pill-shadow flex flex-none items-center gap-1 rounded-full p-1.5 transition-all duration-200 ease-spring"
+          className="glass nav-pill-shadow relative flex flex-none items-center gap-1.5 rounded-full p-1.5 transition-all duration-200 ease-spring select-none"
           aria-label="主导航"
+          onClick={(e) => {
+            // 点击到 nav 容器内边距空白处时智能兜底，选中最近的 Tab
+            if (e.target === e.currentTarget) {
+              const clickX = e.clientX;
+              const buttons = Array.from(e.currentTarget.querySelectorAll('button'));
+              let closestTab: Tab | null = null;
+              let minDistance = Infinity;
+              buttons.forEach((btn, idx) => {
+                const bRect = btn.getBoundingClientRect();
+                const center = bRect.left + bRect.width / 2;
+                const dist = Math.abs(clickX - center);
+                if (dist < minDistance) {
+                  minDistance = dist;
+                  closestTab = TABS[idx]?.id ?? null;
+                }
+              });
+              if (closestTab) setTab(closestTab);
+            }
+          }}
         >
           {TABS.map((t, i) => {
             const isTasks = t.id === 'tasks';
@@ -156,29 +175,29 @@ export function App(): React.ReactElement {
                 onClick={() => setTab(t.id)}
                 title={`${t.label}（快捷键 ${i + 1}）`}
                 className={cx(
-                  'flex h-9 items-center gap-2 rounded-full px-4 text-[13.5px] font-medium select-none',
-                  'transition-all duration-200 ease-spring cursor-pointer',
+                  'group relative flex h-9 items-center rounded-full px-4 text-[13.5px] font-medium transition-all duration-200 cursor-pointer select-none',
+                  'before:absolute before:-inset-y-2 before:inset-x-0 before:content-[\'\']',
                   active
-                    ? 'shadow-sm font-semibold'
-                    : 'text-dim hover:text-normal hover:bg-[var(--glass-bg-hover)] hover:-translate-y-0.5 active:scale-95',
+                    ? 'bg-[var(--accent-soft)] text-accent shadow-sm font-semibold border border-[var(--accent)]/30'
+                    : 'text-dim hover:text-normal hover:bg-[var(--glass-bg-hover)] border border-transparent',
                 )}
                 style={
                   active
                     ? {
-                        background: 'var(--accent-soft)',
-                        color: 'var(--accent)',
-                        boxShadow: '0 2px 12px -2px var(--accent-soft)',
+                        boxShadow: '0 2px 14px -2px var(--accent-soft)',
                       }
                     : undefined
                 }
               >
-                {t.icon}
-                <span className="hidden sm:inline">{t.label}</span>
-                {isTasks && summary.hasActivity ? (
-                  <Dot color="var(--accent)" pulse />
-                ) : isTasks && summary.failed > 0 ? (
-                  <Dot color="var(--danger)" />
-                ) : null}
+                <span className="flex items-center gap-2 pointer-events-none transition-transform duration-100 group-active:scale-95">
+                  {t.icon}
+                  <span className="hidden sm:inline">{t.label}</span>
+                  {isTasks && summary.hasActivity ? (
+                    <Dot color="var(--accent)" pulse />
+                  ) : isTasks && summary.failed > 0 ? (
+                    <Dot color="var(--danger)" />
+                  ) : null}
+                </span>
               </button>
             );
           })}
@@ -242,8 +261,8 @@ export function App(): React.ReactElement {
         mode="popover"
       />
 
-      {/* 内容主体 */}
-      <main className="relative z-10 mx-auto min-h-0 w-full max-w-[1600px] flex-1 px-4 pb-3">
+      {/* 内容主体：每次切换 Tab 触发顺滑淡入微动效 */}
+      <main key={tab} className="relative z-10 mx-auto min-h-0 w-full max-w-[1600px] flex-1 px-4 pb-3 animate-fade-in">
         {tab === 'search' ? (
           <SearchView onDownloadTracks={requestDownload} onAddToPlaylist={setPendingAdd} />
         ) : tab === 'import' ? (
@@ -410,7 +429,7 @@ function BatchDownloadDialog({
             value={convertId}
             onChange={(e) => setConvertId(e.target.value)}
             aria-label="自动转码预设"
-            className="glass h-9 w-full cursor-pointer rounded-[11px] px-3 text-[13px] outline-none"
+            className="glass h-9 w-full cursor-pointer rounded-full px-4 text-[13px] outline-none"
           >
             <option value="" style={{ background: '#15151c', color: '#f4f4f6' }}>
               不转码

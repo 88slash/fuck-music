@@ -70,332 +70,343 @@ export function SettingsView(): React.ReactElement {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="min-h-0 flex-1 overflow-y-auto pb-2">
-        <div className="mx-auto max-w-2xl space-y-3">
-          {/* ---- 下载 ---- */}
-          <Card>
-            <SectionTitle hint="文件放哪、怎么命名、遇到重名怎么办。">下载</SectionTitle>
+      <div className="min-h-0 flex-1 overflow-y-auto pb-4">
+        <div className="mx-auto max-w-6xl px-1">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-start">
+            {/* 左列：下载设置、音质匹配、外观 */}
+            <div className="space-y-4">
+              {/* ---- 下载 ---- */}
+              <Card>
+                <SectionTitle hint="文件放哪、怎么命名、遇到重名怎么办。">下载</SectionTitle>
 
-            <div className="space-y-3">
-              <Labeled label="下载目录" hint="点击右侧「点击选择」直接唤起系统目录选择框，或点下方标签快速切换。">
-                <DirPickerInput
-                  value={value('downloadDir')}
-                  onChange={(next) => set('downloadDir', next)}
-                  placeholder="~/Music/fuck-music"
-                  ariaLabel="下载目录"
-                />
-              </Labeled>
+                <div className="space-y-3">
+                  <Labeled label="下载目录" hint="点击右侧「点击选择」直接唤起系统目录选择框，或点下方标签快速切换。">
+                    <DirPickerInput
+                      value={value('downloadDir')}
+                      onChange={(next) => set('downloadDir', next)}
+                      placeholder="~/Music/fuck-music"
+                      ariaLabel="下载目录"
+                    />
+                  </Labeled>
 
-              <Labeled
-                label="文件名模板"
-                hint="可用：{artist} {title} {album} {index} {platform} {quality} {playlist}"
-              >
-                <Input
-                  value={value('filenameTemplate')}
-                  onChange={(e) => set('filenameTemplate', e.target.value)}
-                  placeholder="{artist} - {title}"
-                  aria-label="文件名模板"
-                  className="font-mono"
-                />
-              </Labeled>
-
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Labeled label="同名文件已存在时">
-                  <Select
-                    value={value('onExisting')}
-                    onChange={(v) => set('onExisting', v)}
-                    ariaLabel="同名处理"
-                    options={[
-                      { value: 'skip', label: '跳过（默认）' },
-                      { value: 'overwrite', label: '覆盖' },
-                      { value: 'rename', label: '加序号另存' },
-                    ]}
-                  />
-                </Labeled>
-                <Labeled label="同时下载数">
-                  <Select
-                    value={String(value('downloadConcurrency'))}
-                    onChange={(v) => set('downloadConcurrency', Number(v))}
-                    ariaLabel="同时下载数"
-                    options={[1, 2, 3, 4, 6, 8, 12].map((n) => ({ value: String(n), label: `${n} 个` }))}
-                  />
-                </Labeled>
-              </div>
-
-              <div className="border-t pt-1 hairline">
-                <Toggle
-                  checked={value('groupByPlaylist')}
-                  onChange={(v) => set('groupByPlaylist', v)}
-                  label="按歌单建子目录"
-                  hint="每个歌单一个文件夹。拷到 U 盘时车机能按文件夹分组浏览。"
-                />
-                <Toggle
-                  checked={value('writeTags')}
-                  onChange={(v) => set('writeTags', v)}
-                  label="写入歌名、歌手、封面、歌词"
-                  hint="MP3 用 ID3v2.3，其它格式用 ffmpeg 的容器元数据。不重新编码，音质无损失。"
-                />
-                <Toggle
-                  checked={value('verifyIntegrity')}
-                  onChange={(v) => set('verifyIntegrity', v)}
-                  label="校验下载完整性"
-                  hint="下完用 ffprobe 比对时长。有些平台对未登录用户只给十几秒的试听片段，靠这一步能挡住，并自动换下一个音源重试。强烈建议开着。"
-                />
-                <Toggle
-                  checked={value('saveLyrics')}
-                  onChange={(v) => set('saveLyrics', v)}
-                  label="额外保存 .lrc 歌词文件"
-                  hint="除了写进音频文件，再单独存一份同名 .lrc。部分播放器只读外挂歌词。"
-                />
-                <Toggle
-                  checked={value('saveCoverFile')}
-                  onChange={(v) => set('saveCoverFile', v)}
-                  label="额外保存封面图"
-                  hint="同名 .jpg。有些老设备不读内嵌封面，只认同目录下的图片。"
-                />
-              </div>
-            </div>
-          </Card>
-
-          {/* ---- 音质与匹配 ---- */}
-          <Card>
-            <SectionTitle hint="想要什么音质，以及本平台拿不到时去哪儿找。">音质与跨平台匹配</SectionTitle>
-
-            <Labeled label="首选音质" hint="拿不到会自动往下降级，不会因为选高了直接失败。">
-              <div className="flex flex-wrap gap-1.5">
-                {QUALITY_ORDER.map((q) => (
-                  <Chip
-                    key={q}
-                    active={value('preferredQuality') === q}
-                    onClick={() => set('preferredQuality', q as Quality)}
+                  <Labeled
+                    label="文件名模板"
+                    hint="可用：{artist} {title} {album} {index} {platform} {quality} {playlist}"
                   >
-                    {q === 'flac' ? '无损 FLAC' : q === 'hires' ? 'Hi-Res' : q}
-                  </Chip>
-                ))}
-              </div>
-            </Labeled>
+                    <Input
+                      value={value('filenameTemplate')}
+                      onChange={(e) => set('filenameTemplate', e.target.value)}
+                      placeholder="{artist} - {title}"
+                      aria-label="文件名模板"
+                      className="font-mono"
+                    />
+                  </Labeled>
 
-            <div className="mt-3">
-              <Labeled
-                label="跨平台匹配顺序"
-                hint="Spotify / Apple Music / 粘贴文本导入的歌没有音源，会按这个顺序去搜同一首歌。点击切换启用。"
-              >
-                <div className="flex flex-wrap gap-1.5">
-                  {PLATFORM_ORDER.filter((p) => PLATFORMS[p].canResolveAudio).map((p) => {
-                    const list = value('matchPlatforms');
-                    const idx = list.indexOf(p);
-                    const on = idx >= 0;
-                    return (
-                      <Chip
-                        key={p}
-                        active={on}
-                        accent={PLATFORMS[p].color}
-                        title={PLATFORMS[p].note}
-                        onClick={() =>
-                          set(
-                            'matchPlatforms',
-                            on ? list.filter((x) => x !== p) : [...list, p],
-                          )
-                        }
-                      >
-                        {on ? `${idx + 1}. ` : ''}
-                        {PLATFORMS[p].short}
-                      </Chip>
-                    );
-                  })}
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Labeled label="同名文件已存在时">
+                      <Select
+                        value={value('onExisting')}
+                        onChange={(v) => set('onExisting', v)}
+                        ariaLabel="同名处理"
+                        options={[
+                          { value: 'skip', label: '跳过（默认）' },
+                          { value: 'overwrite', label: '覆盖' },
+                          { value: 'rename', label: '加序号另存' },
+                        ]}
+                      />
+                    </Labeled>
+                    <Labeled label="同时下载数">
+                      <Select
+                        value={String(value('downloadConcurrency'))}
+                        onChange={(v) => set('downloadConcurrency', Number(v))}
+                        ariaLabel="同时下载数"
+                        options={[1, 2, 3, 4, 6, 8, 12].map((n) => ({ value: String(n), label: `${n} 个` }))}
+                      />
+                    </Labeled>
+                  </div>
+
+                  <div className="border-t pt-1 hairline">
+                    <Toggle
+                      checked={value('groupByPlaylist')}
+                      onChange={(v) => set('groupByPlaylist', v)}
+                      label="按歌单建子目录"
+                      hint="每个歌单一个文件夹。拷到 U 盘时车机能按文件夹分组浏览。"
+                    />
+                    <Toggle
+                      checked={value('writeTags')}
+                      onChange={(v) => set('writeTags', v)}
+                      label="写入歌名、歌手、封面、歌词"
+                      hint="MP3 用 ID3v2.3，其它格式用 ffmpeg 的容器元数据。不重新编码，音质无损失。"
+                    />
+                    <Toggle
+                      checked={value('verifyIntegrity')}
+                      onChange={(v) => set('verifyIntegrity', v)}
+                      label="校验下载完整性"
+                      hint="下完用 ffprobe 比对时长。有些平台对未登录用户只给十几秒的试听片段，靠这一步能挡住，并自动换下一个音源重试。强烈建议开着。"
+                    />
+                    <Toggle
+                      checked={value('saveLyrics')}
+                      onChange={(v) => set('saveLyrics', v)}
+                      label="额外保存 .lrc 歌词文件"
+                      hint="除了写进音频文件，再单独存一份同名 .lrc。部分播放器只读外挂歌词。"
+                    />
+                    <Toggle
+                      checked={value('saveCoverFile')}
+                      onChange={(v) => set('saveCoverFile', v)}
+                      label="额外保存封面图"
+                      hint="同名 .jpg。有些老设备不读内嵌封面，只认同目录下的图片。"
+                    />
+                  </div>
                 </div>
-              </Labeled>
-            </div>
+              </Card>
 
-            <div className="mt-3">
-              <Labeled
-                label={`匹配严格度 ${Math.round(value('matchThreshold') * 100)}%`}
-                hint="调高更保险但会漏掉一些，调低能匹配上更多但可能下错版本。默认 72% 是实测比较稳的值。"
-              >
-                <input
-                  type="range"
-                  min={40}
-                  max={95}
-                  step={1}
-                  value={Math.round(value('matchThreshold') * 100)}
-                  onChange={(e) => set('matchThreshold', Number(e.target.value) / 100)}
-                  className="w-full accent-[var(--accent)]"
-                  aria-label="匹配严格度"
-                />
-              </Labeled>
-            </div>
+              {/* ---- 音质与匹配 ---- */}
+              <Card>
+                <SectionTitle hint="想要什么音质，以及本平台拿不到时去哪儿找。">音质与跨平台匹配</SectionTitle>
 
-            <div className="mt-3 grid gap-3 sm:grid-cols-2">
-              <Labeled label="下载失败重试次数">
-                <Select
-                  value={String(value('retries'))}
-                  onChange={(v) => set('retries', Number(v))}
-                  ariaLabel="重试次数"
-                  options={[0, 1, 2, 3, 5].map((n) => ({ value: String(n), label: `${n} 次` }))}
-                />
-              </Labeled>
-              <Labeled label="下载完自动转码">
-                <Select
-                  value={value('autoConvertProfileId') ?? ''}
-                  onChange={(v) => set('autoConvertProfileId', v || null)}
-                  ariaLabel="自动转码预设"
-                  options={[
-                    { value: '', label: '不转码' },
-                    ...profiles.map((p) => ({ value: p.id, label: p.name })),
-                  ]}
-                />
-              </Labeled>
-            </div>
-          </Card>
-
-          {/* ---- Cookie ---- */}
-          <CookieSection settings={settings} draft={draft} setDraft={setDraft} />
-
-          {/* ---- 音源插件 ---- */}
-          <PluginSection />
-
-          {/* ---- 环境 ---- */}
-          <Card>
-            <SectionTitle hint="转码依赖 ffmpeg，YouTube 依赖 yt-dlp，Spotify 需要自己申请凭据。">
-              环境与外部依赖
-            </SectionTitle>
-
-            <div className="space-y-2.5">
-              <StatusRow
-                label="ffmpeg"
-                ok={health?.ffmpeg.available === true}
-                detail={
-                  health?.ffmpeg.available
-                    ? `${health.ffmpeg.version}（${health.ffmpeg.source === 'bundled' ? '随包附带' : health.ffmpeg.source === 'system' ? '系统安装' : '手动指定'}）${health.ffmpeg.encoders.mp3 ? '' : ' · 缺 libmp3lame，MP3 预设不可用'}`
-                    : '转码功能不可用。macOS 装法：brew install ffmpeg'
-                }
-              />
-              <StatusRow
-                label="yt-dlp"
-                ok={health?.ytDlp.available === true}
-                detail={
-                  health?.ytDlp.available
-                    ? '已就绪，YouTube 平台可用'
-                    : '未安装，YouTube 平台不可用。装法：brew install yt-dlp'
-                }
-              />
-              <StatusRow
-                label="Spotify 凭据"
-                ok={health?.spotify.configured === true}
-                detail={
-                  health?.spotify.configured
-                    ? '已配置，可以搜索和导入 Spotify 歌单'
-                    : '未配置。去 developer.spotify.com/dashboard 建个免费应用，把 Client ID / Secret 填在下面。'
-                }
-              />
-            </div>
-
-            <div className="mt-4 space-y-3 border-t pt-3.5 hairline">
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Labeled label="Spotify Client ID">
-                  <Input
-                    value={draft.credentials?.spotifyClientId ?? settings.credentials.spotifyClientId ?? ''}
-                    onChange={(e) =>
-                      setDraft((d) => ({
-                        ...d,
-                        credentials: { ...d.credentials, spotifyClientId: e.target.value },
-                      }))
-                    }
-                    placeholder="从 Spotify Dashboard 复制"
-                    aria-label="Spotify Client ID"
-                    className="font-mono"
-                  />
+                <Labeled label="首选音质" hint="拿不到会自动往下降级，不会因为选高了直接失败。">
+                  <div className="flex flex-wrap gap-1.5">
+                    {QUALITY_ORDER.map((q) => (
+                      <Chip
+                        key={q}
+                        active={value('preferredQuality') === q}
+                        onClick={() => set('preferredQuality', q as Quality)}
+                      >
+                        {q === 'flac' ? '无损 FLAC' : q === 'hires' ? 'Hi-Res' : q}
+                      </Chip>
+                    ))}
+                  </div>
                 </Labeled>
-                <Labeled label="Spotify Client Secret">
-                  <Input
-                    type="password"
-                    value={draft.credentials?.spotifyClientSecret ?? settings.credentials.spotifyClientSecret ?? ''}
-                    onChange={(e) =>
-                      setDraft((d) => ({
-                        ...d,
-                        credentials: { ...d.credentials, spotifyClientSecret: e.target.value },
-                      }))
-                    }
-                    placeholder="留空表示不修改"
-                    aria-label="Spotify Client Secret"
-                    className="font-mono"
-                  />
+
+                <div className="mt-3">
+                  <Labeled
+                    label="跨平台匹配顺序"
+                    hint="Spotify / Apple Music / 粘贴文本导入的歌没有音源，会按这个顺序去搜同一首歌。点击切换启用。"
+                  >
+                    <div className="flex flex-wrap gap-1.5">
+                      {PLATFORM_ORDER.filter((p) => PLATFORMS[p].canResolveAudio).map((p) => {
+                        const list = value('matchPlatforms');
+                        const idx = list.indexOf(p);
+                        const on = idx >= 0;
+                        return (
+                          <Chip
+                            key={p}
+                            active={on}
+                            accent={PLATFORMS[p].color}
+                            title={PLATFORMS[p].note}
+                            onClick={() =>
+                              set(
+                                'matchPlatforms',
+                                on ? list.filter((x) => x !== p) : [...list, p],
+                              )
+                            }
+                          >
+                            {on ? `${idx + 1}. ` : ''}
+                            {PLATFORMS[p].short}
+                          </Chip>
+                        );
+                      })}
+                    </div>
+                  </Labeled>
+                </div>
+
+                <div className="mt-3">
+                  <Labeled
+                    label={`匹配严格度 ${Math.round(value('matchThreshold') * 100)}%`}
+                    hint="调高更保险但会漏掉一些，调低能匹配上更多但可能下错版本。默认 72% 是实测比较稳的值。"
+                  >
+                    <input
+                      type="range"
+                      min={40}
+                      max={95}
+                      step={1}
+                      value={Math.round(value('matchThreshold') * 100)}
+                      onChange={(e) => set('matchThreshold', Number(e.target.value) / 100)}
+                      className="w-full accent-[var(--accent)]"
+                      aria-label="匹配严格度"
+                    />
+                  </Labeled>
+                </div>
+
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <Labeled label="下载失败重试次数">
+                    <Select
+                      value={String(value('retries'))}
+                      onChange={(v) => set('retries', Number(v))}
+                      ariaLabel="重试次数"
+                      options={[0, 1, 2, 3, 5].map((n) => ({ value: String(n), label: `${n} 次` }))}
+                    />
+                  </Labeled>
+                  <Labeled label="下载完自动转码">
+                    <Select
+                      value={value('autoConvertProfileId') ?? ''}
+                      onChange={(v) => set('autoConvertProfileId', v || null)}
+                      ariaLabel="自动转码预设"
+                      options={[
+                        { value: '', label: '不转码' },
+                        ...profiles.map((p) => ({ value: p.id, label: p.name })),
+                      ]}
+                    />
+                  </Labeled>
+                </div>
+              </Card>
+
+              {/* ---- 外观 ---- */}
+              <Card>
+                <SectionTitle>外观</SectionTitle>
+                <Labeled label="主题">
+                  <div className="flex gap-1.5">
+                    {(
+                      [
+                        ['system', '跟随系统'],
+                        ['dark', '深色'],
+                        ['light', '浅色'],
+                      ] as ['system' | 'dark' | 'light', string][]
+                    ).map(([t, label]) => (
+                      <Chip key={t} active={theme === t} onClick={() => setTheme(t)}>
+                        {label}
+                      </Chip>
+                    ))}
+                  </div>
                 </Labeled>
-              </div>
-
-              <Labeled label="网络代理" hint="访问 Spotify / Apple Music / YouTube 通常需要。留空则直连。">
-                <Input
-                  value={value('proxy') ?? ''}
-                  onChange={(e) => set('proxy', e.target.value || null)}
-                  placeholder="http://127.0.0.1:7890"
-                  aria-label="代理"
-                  className="font-mono"
-                />
-              </Labeled>
-
-              <Labeled label="ffmpeg 路径" hint="留空自动探测：先找系统 PATH，再用随包附带的。">
-                <Input
-                  value={value('ffmpegPath') ?? ''}
-                  onChange={(e) => set('ffmpegPath', e.target.value || null)}
-                  placeholder="/opt/homebrew/bin/ffmpeg"
-                  aria-label="ffmpeg 路径"
-                  className="font-mono"
-                />
-              </Labeled>
+                <p className="text-faint mt-2 text-[11.5px] leading-relaxed">
+                  界面的强调色会跟随当前选中的音乐平台变化。
+                </p>
+              </Card>
             </div>
-          </Card>
 
-          {/* ---- 外观 ---- */}
-          <Card>
-            <SectionTitle>外观</SectionTitle>
-            <Labeled label="主题">
-              <div className="flex gap-1.5">
-                {(
-                  [
-                    ['system', '跟随系统'],
-                    ['dark', '深色'],
-                    ['light', '浅色'],
-                  ] as ['system' | 'dark' | 'light', string][]
-                ).map(([t, label]) => (
-                  <Chip key={t} active={theme === t} onClick={() => setTheme(t)}>
-                    {label}
-                  </Chip>
-                ))}
+            {/* 右列：音源插件、平台 Cookie、环境依赖 */}
+            <div className="space-y-4">
+              {/* ---- 音源插件 ---- */}
+              <PluginSection />
+
+              {/* ---- Cookie ---- */}
+              <CookieSection settings={settings} draft={draft} setDraft={setDraft} />
+
+              {/* ---- 环境与外部依赖 ---- */}
+              <Card>
+                <SectionTitle hint="转码依赖 ffmpeg，YouTube 依赖 yt-dlp，Spotify 需要自己申请凭据。">
+                  环境与外部依赖
+                </SectionTitle>
+
+                <div className="space-y-2.5">
+                  <StatusRow
+                    label="ffmpeg"
+                    ok={health?.ffmpeg.available === true}
+                    detail={
+                      health?.ffmpeg.available
+                        ? `${health.ffmpeg.version}（${health.ffmpeg.source === 'bundled' ? '随包附带' : health.ffmpeg.source === 'system' ? '系统安装' : '手动指定'}）${health.ffmpeg.encoders.mp3 ? '' : ' · 缺 libmp3lame，MP3 预设不可用'}`
+                        : '转码功能不可用。macOS 装法：brew install ffmpeg'
+                    }
+                  />
+                  <StatusRow
+                    label="yt-dlp"
+                    ok={health?.ytDlp.available === true}
+                    detail={
+                      health?.ytDlp.available
+                        ? '已就绪，YouTube 平台可用'
+                        : '未安装，YouTube 平台不可用。装法：brew install yt-dlp'
+                    }
+                  />
+                  <StatusRow
+                    label="Spotify 凭据"
+                    ok={health?.spotify.configured === true}
+                    detail={
+                      health?.spotify.configured
+                        ? '已配置，可以搜索和导入 Spotify 歌单'
+                        : '未配置。去 developer.spotify.com/dashboard 建个免费应用，把 Client ID / Secret 填在下面。'
+                    }
+                  />
+                </div>
+
+                <div className="mt-4 space-y-3 border-t pt-3.5 hairline">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Labeled label="Spotify Client ID">
+                      <Input
+                        value={draft.credentials?.spotifyClientId ?? settings.credentials.spotifyClientId ?? ''}
+                        onChange={(e) =>
+                          setDraft((d) => ({
+                            ...d,
+                            credentials: { ...d.credentials, spotifyClientId: e.target.value },
+                          }))
+                        }
+                        placeholder="从 Spotify Dashboard 复制"
+                        aria-label="Spotify Client ID"
+                        className="font-mono"
+                      />
+                    </Labeled>
+                    <Labeled label="Spotify Client Secret">
+                      <Input
+                        type="password"
+                        value={draft.credentials?.spotifyClientSecret ?? settings.credentials.spotifyClientSecret ?? ''}
+                        onChange={(e) =>
+                          setDraft((d) => ({
+                            ...d,
+                            credentials: { ...d.credentials, spotifyClientSecret: e.target.value },
+                          }))
+                        }
+                        placeholder="留空表示不修改"
+                        aria-label="Spotify Client Secret"
+                        className="font-mono"
+                      />
+                    </Labeled>
+                  </div>
+
+                  <Labeled label="网络代理" hint="访问 Spotify / Apple Music / YouTube 通常需要。留空则直连。">
+                    <Input
+                      value={value('proxy') ?? ''}
+                      onChange={(e) => set('proxy', e.target.value || null)}
+                      placeholder="http://127.0.0.1:7890"
+                      aria-label="代理"
+                      className="font-mono"
+                    />
+                  </Labeled>
+
+                  <Labeled label="ffmpeg 路径" hint="留空自动探测：先找系统 PATH，再用随包附带的。">
+                    <Input
+                      value={value('ffmpegPath') ?? ''}
+                      onChange={(e) => set('ffmpegPath', e.target.value || null)}
+                      placeholder="/opt/homebrew/bin/ffmpeg"
+                      aria-label="ffmpeg 路径"
+                      className="font-mono"
+                    />
+                  </Labeled>
+                </div>
+              </Card>
+
+              {/* 缓存管理操作区 */}
+              <div className="flex justify-end pt-1">
+                <Button
+                  onClick={() => {
+                    void api
+                      .clearCache()
+                      .then(() => toast.ok('已清空匹配缓存'))
+                      .catch(() => toast.error('清空失败'));
+                  }}
+                >
+                  清空匹配缓存
+                </Button>
               </div>
-            </Labeled>
-            <p className="text-faint mt-2 text-[11.5px] leading-relaxed">
-              界面的强调色会跟随当前选中的音乐平台变化。
-            </p>
-          </Card>
-
-          <div className="flex justify-end gap-2 pb-2">
-            <Button
-              onClick={() => {
-                void api
-                  .clearCache()
-                  .then(() => toast.ok('已清空匹配缓存'))
-                  .catch(() => toast.error('清空失败'));
-              }}
-            >
-              清空匹配缓存
-            </Button>
+            </div>
           </div>
         </div>
       </div>
 
       {/* 有改动才出现的保存条，避免一直占位置 */}
       {dirty ? (
-        <div className="glass-strong animate-fade-up mt-2 flex shrink-0 items-center justify-between gap-3 rounded-[14px] px-4 py-2.5">
-          <span className="text-[12.5px]">
-            有 {Object.keys(draft).length} 项改动还没保存
-          </span>
-          <div className="flex gap-2">
-            <Button size="sm" onClick={() => setDraft({})}>
-              放弃
-            </Button>
-            <Button size="sm" variant="primary" loading={saving} onClick={() => void save()}>
-              保存
-            </Button>
+        <div className="mx-auto w-full max-w-6xl pt-2">
+          <div className="glass-strong animate-fade-up flex shrink-0 items-center justify-between gap-3 rounded-[14px] px-4 py-2.5 border border-[var(--glass-border-strong)]">
+            <span className="text-[12.5px]">
+              有 {Object.keys(draft).length} 项改动还没保存
+            </span>
+            <div className="flex gap-2">
+              <Button size="sm" onClick={() => setDraft({})}>
+                放弃
+              </Button>
+              <Button size="sm" variant="primary" loading={saving} onClick={() => void save()}>
+                保存
+              </Button>
+            </div>
           </div>
         </div>
       ) : null}
@@ -488,7 +499,7 @@ function CookieSection({
           const open = expanded === p;
 
           return (
-            <div key={p} className="rounded-[11px] border hairline">
+            <div key={p} className="rounded-[14px] border hairline">
               <button
                 type="button"
                 onClick={() => setExpanded(open ? null : p)}
@@ -625,7 +636,7 @@ function PluginSection(): React.ReactElement {
       ) : (
         <div className="space-y-1">
           {plugins.map((p) => (
-            <div key={p.id} className="flex items-center gap-2.5 rounded-[11px] border px-3 py-2.5 hairline">
+            <div key={p.id} className="flex items-center gap-2.5 rounded-[14px] border px-3 py-2.5 hairline">
               <Dot
                 color={
                   !p.enabled

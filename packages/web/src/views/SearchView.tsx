@@ -185,7 +185,7 @@ export function SearchView({
     <div className="relative flex h-full min-h-0 flex-col transition-all duration-300 ease-spring">
       {!hasSearched ? (
         /* ---------------- 状态 1: 未搜索时的居中 Hero 态 ---------------- */
-        <div className="flex flex-1 flex-col items-center justify-center -mt-10 pb-16 px-4 animate-scale-fade">
+        <div className="flex flex-1 flex-col items-center justify-center pb-16 px-4 animate-scale-fade">
           <div className="w-full max-w-2xl space-y-6">
             {/* Hero 标题与说明 */}
             <div className="text-center space-y-2 select-none">

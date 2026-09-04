@@ -38,9 +38,9 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const SIZE_CLASS: Record<ButtonSize, string> = {
-  sm: 'h-7 px-2.5 text-[12px] gap-1.5 rounded-[8px]',
-  md: 'h-9 px-3.5 text-[13px] gap-2 rounded-[11px]',
-  lg: 'h-11 px-5 text-[14px] gap-2 rounded-[13px]',
+  sm: 'h-7 px-3 text-[12px] gap-1.5 rounded-full',
+  md: 'h-9 px-4 text-[13px] gap-2 rounded-full',
+  lg: 'h-11 px-5 text-[14px] gap-2 rounded-full',
 };
 
 export function Button({
@@ -98,7 +98,7 @@ export function IconButton({
   children,
   ...rest
 }: ButtonProps & { label: string }): React.ReactElement {
-  const dim = size === 'sm' ? 'size-7 rounded-[8px]' : size === 'lg' ? 'size-11 rounded-[13px]' : 'size-9 rounded-[11px]';
+  const dim = size === 'sm' ? 'size-7 rounded-full' : size === 'lg' ? 'size-11 rounded-full' : 'size-9 rounded-full';
   return (
     <Button
       variant={variant}
@@ -140,10 +140,10 @@ export function Input({
         'glass flex items-center gap-3 transition-all duration-200 ease-spring',
         glow ? 'focus-glow' : 'focus-within:[border-color:var(--glass-border-strong)]',
         sizeVariant === 'xl'
-          ? 'h-15 rounded-[22px] px-5'
+          ? 'h-15 rounded-full px-6'
           : sizeVariant === 'lg'
-            ? 'h-13 rounded-[18px] px-4'
-            : 'h-9 rounded-[11px] px-3',
+            ? 'h-13 rounded-full px-5'
+            : 'h-9 rounded-full px-4',
         className,
       )}
     >
@@ -169,7 +169,7 @@ export function Textarea({
   return (
     <textarea
       className={cx(
-        'glass w-full resize-y rounded-[13px] px-3.5 py-2.5 text-[13px] outline-none',
+        'glass w-full resize-y rounded-[18px] px-4 py-3 text-[13px] outline-none',
         'placeholder:[color:var(--text-tertiary)] focus:[border-color:var(--glass-border-strong)]',
         'font-mono leading-relaxed',
         className,
@@ -250,12 +250,12 @@ export function Select<T extends string>({
   ariaLabel?: string;
 }): React.ReactElement {
   return (
-    <div className={cx('glass relative h-9 rounded-[11px]', className)}>
+    <div className={cx('glass relative h-9 rounded-full', className)}>
       <select
         value={value}
         aria-label={ariaLabel}
         onChange={(e) => onChange(e.target.value as T)}
-        className="h-full w-full cursor-pointer appearance-none bg-transparent pr-7 pl-3 text-[13px] outline-none"
+        className="h-full w-full cursor-pointer appearance-none bg-transparent pr-8 pl-4 text-[13px] outline-none"
       >
         {options.map((o) => (
           // 原生 option 无法用 CSS 变量着色，显式给底色否则深色模式下是白底白字
@@ -264,7 +264,7 @@ export function Select<T extends string>({
           </option>
         ))}
       </select>
-      <span className="text-faint pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-[10px]">
+      <span className="text-faint pointer-events-none absolute top-1/2 right-3.5 -translate-y-1/2 text-[10px]">
         ▾
       </span>
     </div>
