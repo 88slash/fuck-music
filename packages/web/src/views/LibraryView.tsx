@@ -34,6 +34,7 @@ import { SelectionBar, TrackList } from '../ui/TrackList.tsx';
 import { InspectDialog } from './InspectDialog.tsx';
 import { usePlayer } from '../lib/player-context.tsx';
 import { ensureDownloadDirOrPrompt, downloadTracksToClient } from '../lib/dir-handle.ts';
+import { exportLocalPlaylist } from '../lib/local-library.ts';
 
 /**
  * 歌单库。左边列表、右边详情的两栏布局。
@@ -333,7 +334,7 @@ export function LibraryView({
                   >
                     <IconRefresh size={15} />
                   </IconButton>
-                  <ExportMenu localKey={activeKey} />
+                  <ExportMenu playlist={detail} />
                   <IconButton
                     label="删除歌单"
                     onClick={() => setDeleteTarget({ key: activeKey, name: detail.name })}
@@ -446,7 +447,7 @@ export function LibraryView({
  * 导出
  * ------------------------------------------------------------------ */
 
-function ExportMenu({ localKey }: { localKey: string }): React.ReactElement {
+function ExportMenu({ playlist }: { playlist: Playlist | null }): React.ReactElement {
   const [open, setOpen] = useState(false);
 
   const formats: { id: 'json' | 'csv' | 'm3u' | 'txt'; label: string; hint: string }[] = [
@@ -456,6 +457,20 @@ function ExportMenu({ localKey }: { localKey: string }): React.ReactElement {
     { id: 'txt', label: '纯文本', hint: '每行「歌手 - 歌名」' },
   ];
 
+  const handleExport = (fId: 'json' | 'csv' | 'm3u' | 'txt') => {
+    if (!playlist) return;
+    const { blob, filename } = exportLocalPlaylist(playlist, fId);
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    setOpen(false);
+  };
+
   return (
     <>
       <IconButton label="导出" onClick={() => setOpen(true)}>
@@ -464,19 +479,18 @@ function ExportMenu({ localKey }: { localKey: string }): React.ReactElement {
       <Modal open={open} onClose={() => setOpen(false)} title="导出歌单">
         <div className="space-y-1.5">
           {formats.map((f) => (
-            <a
+            <button
               key={f.id}
-              href={api.exportUrl(localKey, f.id)}
-              download
-              onClick={() => setOpen(false)}
-              className="glass-row flex items-center justify-between gap-3 rounded-[11px] px-3 py-2.5"
+              type="button"
+              onClick={() => handleExport(f.id)}
+              className="glass-row flex w-full items-center justify-between gap-3 rounded-[11px] px-3 py-2.5 text-left transition-colors cursor-pointer hover:bg-[var(--glass-bg-hover)]"
             >
               <span>
                 <span className="block text-[13px]">{f.label}</span>
                 <span className="text-faint text-[11.5px]">{f.hint}</span>
               </span>
               <IconExport size={15} />
-            </a>
+            </button>
           ))}
         </div>
       </Modal>

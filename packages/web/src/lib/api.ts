@@ -14,6 +14,16 @@ import type {
   TaskItem,
   Track,
 } from '@fm/shared';
+import {
+  listLocalPlaylists,
+  getLocalPlaylist,
+  saveLocalPlaylist,
+  createLocalPlaylist,
+  renameLocalPlaylist,
+  deleteLocalPlaylist,
+  addTracksToLocalPlaylist,
+  removeTracksFromLocalPlaylist,
+} from './local-library.ts';
 
 /**
  * 后端调用封装。
@@ -141,74 +151,117 @@ export const api = {
         }
     >('POST', '/api/identify', { input }, signal),
 
-  import: (input: string, opts: { platform?: PlatformId; order?: string; save?: boolean } = {}) =>
-    call<{
+  import: async (input: string, opts: { platform?: PlatformId; order?: string; save?: boolean } = {}) => {
+    // 强制传 save: false 给服务端，避免写入服务器
+    const res = await call<{
       playlist: Playlist;
       source: { kind: string; detail: string };
       skipped?: string[];
-      localKey?: string;
-    }>('POST', '/api/import', { input, ...opts }),
+    }>('POST', '/api/import', { input, ...opts, save: false });
 
-  importRef: (
+    // 默认保存到当前电脑浏览器的本地存储 (IndexedDB)
+    let localKey: string | undefined;
+    if (opts.save !== false) {
+      const saved = await saveLocalPlaylist(res.playlist, {
+        kind: res.source.kind as any,
+        detail: res.source.detail,
+      });
+      localKey = saved.localKey;
+    }
+    return { ...res, localKey };
+  },
+
+  importRef: async (
     ref: { platform: PlatformId; type: 'playlist' | 'album' | 'artist' | 'track'; id: string },
     save = false,
-  ) => call<{ playlist: Playlist; localKey?: string }>('POST', '/api/import/ref', { ...ref, save }),
+  ) => {
+    const res = await call<{ playlist: Playlist }>('POST', '/api/import/ref', { ...ref, save: false });
+    let localKey: string | undefined;
+    if (save) {
+      const saved = await saveLocalPlaylist(res.playlist, {
+        kind: 'url',
+        detail: `${ref.platform}:${ref.type}:${ref.id}`,
+      });
+      localKey = saved.localKey;
+    }
+    return { ...res, localKey };
+  },
 
-  importText: (text: string, opts: { order?: string; name?: string; save?: boolean } = {}) =>
-    call<{ playlist: Playlist; skipped: string[]; localKey?: string }>('POST', '/api/import/text', {
+  importText: async (text: string, opts: { order?: string; name?: string; save?: boolean } = {}) => {
+    const res = await call<{ playlist: Playlist; skipped: string[] }>('POST', '/api/import/text', {
       text,
       ...opts,
-    }),
+      save: false,
+    });
+    let localKey: string | undefined;
+    if (opts.save !== false) {
+      const saved = await saveLocalPlaylist(res.playlist, { kind: 'text' });
+      localKey = saved.localKey;
+    }
+    return { ...res, localKey };
+  },
 
-  importFile: (filename: string, content: string, save = true) =>
-    call<{ playlist: Playlist; source: { kind: string; detail: string }; skipped?: string[]; localKey?: string }>(
+  importFile: async (filename: string, content: string, save = true) => {
+    const res = await call<{ playlist: Playlist; source: { kind: string; detail: string }; skipped?: string[] }>(
       'POST',
       '/api/import/file',
-      { filename, content, save },
-    ),
+      { filename, content, save: false },
+    );
+    let localKey: string | undefined;
+    if (save) {
+      const saved = await saveLocalPlaylist(res.playlist, { kind: 'file', detail: filename });
+      localKey = saved.localKey;
+    }
+    return { ...res, localKey };
+  },
 
-  /* ---------------- 歌单库 ---------------- */
+  /* ---------------- 歌单库（纯客户端本地 IndexedDB 存储） ---------------- */
 
-  listPlaylists: () =>
-    call<{
-      playlists: (PlaylistSummary & {
-        savedAt: number;
-        updatedAt: number;
-        sourceKind: string;
-        localKey: string;
-      })[];
-    }>('GET', '/api/library/playlists'),
+  listPlaylists: async () => {
+    const playlists = await listLocalPlaylists();
+    return { playlists };
+  },
 
-  getPlaylist: (key: string) =>
-    call<Playlist & { savedAt: number; updatedAt: number; sourceKind: string }>(
-      'GET',
-      `/api/library/playlists/${encodeURIComponent(key)}`,
-    ),
+  getPlaylist: async (key: string) => {
+    return await getLocalPlaylist(key);
+  },
 
-  createPlaylist: (name: string, tracks: Track[] = []) =>
-    call<{ playlist: Playlist; localKey: string }>('POST', '/api/library/playlists', { name, tracks }),
+  createPlaylist: async (name: string, tracks: Track[] = []) => {
+    return await createLocalPlaylist(name, tracks);
+  },
 
-  renamePlaylist: (key: string, name: string) =>
-    call<Playlist>('PATCH', `/api/library/playlists/${encodeURIComponent(key)}`, { name }),
+  renamePlaylist: async (key: string, name: string) => {
+    return await renameLocalPlaylist(key, name);
+  },
 
-  deletePlaylist: (key: string) =>
-    call<{ removed: boolean }>('DELETE', `/api/library/playlists/${encodeURIComponent(key)}`),
+  deletePlaylist: async (key: string) => {
+    return await deleteLocalPlaylist(key);
+  },
 
-  refreshPlaylist: (key: string) =>
-    call<{ playlist: Playlist; added: number }>(
-      'POST',
-      `/api/library/playlists/${encodeURIComponent(key)}/refresh`,
-    ),
+  refreshPlaylist: async (key: string) => {
+    const current = await getLocalPlaylist(key);
+    if (current.sourceKind === 'url' && current.sourceDetail) {
+      const [platform, type, id] = current.sourceDetail.split(':') as [
+        PlatformId,
+        'playlist' | 'album' | 'artist' | 'track',
+        string,
+      ];
+      if (platform && type && id) {
+        const fetched = await api.importRef({ platform, type, id }, false);
+        const added = await addTracksToLocalPlaylist(key, fetched.playlist.tracks);
+        return { playlist: added.playlist, added: added.added };
+      }
+    }
+    return { playlist: current, added: 0 };
+  },
 
-  addTracks: (key: string, tracks: Track[]) =>
-    call<{ playlist: Playlist; added: number }>(
-      'POST',
-      `/api/library/playlists/${encodeURIComponent(key)}/tracks`,
-      { tracks },
-    ),
+  addTracks: async (key: string, tracks: Track[]) => {
+    return await addTracksToLocalPlaylist(key, tracks);
+  },
 
-  removeTracks: (key: string, trackKeys: string[]) =>
-    call<Playlist>('DELETE', `/api/library/playlists/${encodeURIComponent(key)}/tracks`, { trackKeys }),
+  removeTracks: async (key: string, trackKeys: string[]) => {
+    return await removeTracksFromLocalPlaylist(key, trackKeys);
+  },
 
   exportUrl: (key: string, format: 'json' | 'csv' | 'm3u' | 'txt') =>
     `/api/library/playlists/${encodeURIComponent(key)}/export?format=${format}`,

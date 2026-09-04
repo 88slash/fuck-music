@@ -10,6 +10,7 @@ import {
 import type { AppSettings, ConvertProfile, PlatformId, PlatformMeta } from '@fm/shared';
 import { PLATFORMS } from '@fm/shared';
 import { api, type HealthInfo } from './api.ts';
+import { getLocalCustomSettings, saveLocalCustomSettings } from './local-settings.ts';
 
 /**
  * 全局只读上下文：平台能力表、环境自检、设置、转码预设。
@@ -102,11 +103,15 @@ export function AppProvider({ children }: { children: ReactNode }): React.ReactE
 
   const refreshSettings = useCallback(async () => {
     const s = await api.settings().catch(() => null);
+    const local = getLocalCustomSettings();
     if (s) {
-      setSettings(s);
-      // 设置里的主题优先于 localStorage：它是跨设备的那份
-      const stored = localStorage.getItem('fm-theme');
-      if (!stored && s.theme) setThemeState(s.theme);
+      // 客户端自定义配置优先于服务端默认配置，确保每台电脑独立
+      const merged: AppSettings = { ...s, ...local };
+      setSettings(merged);
+      const storedTheme = local.theme || localStorage.getItem('fm-theme') || s.theme;
+      if (storedTheme) setThemeState(storedTheme);
+    } else if (Object.keys(local).length > 0) {
+      setSettings((prev) => (prev ? { ...prev, ...local } : null));
     }
   }, []);
 
@@ -117,8 +122,21 @@ export function AppProvider({ children }: { children: ReactNode }): React.ReactE
 
   const patchSettings = useCallback(
     async (patch: Partial<AppSettings>) => {
-      await api.patchSettings(patch);
-      // 后端会做规整（展开 ~、夹取并发数上下限），所以回读一次而不是本地合并
+      // 1. 用户自定义配置存入当前浏览器的 localStorage
+      saveLocalCustomSettings(patch);
+
+      // 2. 仅服务端的底层配置（如 cookies, credentials, proxy）才同步发往服务器
+      const serverPatch: Partial<AppSettings> = {};
+      if (patch.cookies) serverPatch.cookies = patch.cookies;
+      if (patch.credentials) serverPatch.credentials = patch.credentials;
+      if (patch.proxy !== undefined) serverPatch.proxy = patch.proxy;
+      if (patch.ffmpegPath !== undefined) serverPatch.ffmpegPath = patch.ffmpegPath;
+      if (patch.ytDlpPath !== undefined) serverPatch.ytDlpPath = patch.ytDlpPath;
+
+      if (Object.keys(serverPatch).length > 0) {
+        await api.patchSettings(serverPatch).catch((e) => console.warn('同步服务端配置失败', e));
+      }
+
       await refreshSettings();
       if (patch.theme) setTheme(patch.theme);
     },
