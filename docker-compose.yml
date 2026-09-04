@@ -1,0 +1,13 @@
+services:
+  fuck-music:
+    build: .
+    container_name: fuck-music
+    restart: unless-stopped
+    ports:
+      - "5178:5178"
+    environment:
+      - FM_HOST=0.0.0.0
+      - FM_PORT=5178
+      - FM_DATA_DIR=/app/data
+    volumes:
+      - ./data:/app/data
