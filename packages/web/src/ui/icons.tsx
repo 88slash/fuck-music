@@ -82,7 +82,8 @@ export const IconPlay = (p: IconProps) => (
 
 export const IconPause = (p: IconProps) => (
   <Svg {...p}>
-    <path d="M9 5v14M15 5v14" strokeWidth={2} />
+    <rect x="6" y="5" width="4" height="14" rx="1.5" fill="currentColor" stroke="none" />
+    <rect x="14" y="5" width="4" height="14" rx="1.5" fill="currentColor" stroke="none" />
   </Svg>
 );
 

@@ -124,8 +124,8 @@ export const api = {
     signal?: AbortSignal,
   ) => call<SearchResult>('GET', `/api/search${qs(params)}`, undefined, signal),
 
-  lyrics: (platform: PlatformId, id: string, title?: string) =>
-    call<{ lyrics: string | null }>('GET', `/api/lyrics${qs({ platform, id, title })}`),
+  lyrics: (platform: PlatformId, id: string, title?: string, artist?: string, localPath?: string) =>
+    call<{ lyrics: string | null }>('GET', `/api/lyrics${qs({ platform, id, title, artist, localPath })}`),
 
   /* ---------------- 导入 ---------------- */
 

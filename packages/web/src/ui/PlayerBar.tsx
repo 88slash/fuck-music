@@ -21,6 +21,8 @@ import {
   IconClose,
 } from './icons.tsx';
 
+import { FullscreenPlayer } from './FullscreenPlayer.tsx';
+
 interface PlayerBarProps {
   onRequestDownload?: (tracks: Track[]) => void;
 }
@@ -54,6 +56,7 @@ export function PlayerBar({ onRequestDownload }: PlayerBarProps): React.ReactEle
   } = usePlayer();
 
   const toast = useToast();
+  const [fullscreen, setFullscreen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [isSeeking, setIsSeeking] = useState(false);
   const [seekVal, setSeekVal] = useState(0);
@@ -104,6 +107,13 @@ export function PlayerBar({ onRequestDownload }: PlayerBarProps): React.ReactEle
 
   return (
     <>
+      {/* 沉浸式全屏大屏播放器与歌词面板 */}
+      <FullscreenPlayer
+        open={fullscreen}
+        onClose={() => setFullscreen(false)}
+        onRequestDownload={onRequestDownload}
+      />
+
       {/* 底部播放列表抽屉面板 */}
       {drawerOpen ? (
         <PlaylistDrawer
@@ -130,10 +140,19 @@ export function PlayerBar({ onRequestDownload }: PlayerBarProps): React.ReactEle
             boxShadow: '0 16px 40px -10px rgba(0, 0, 0, 0.5), 0 0 0 1px var(--glass-border-strong)',
           }}
         >
-          {/* 左侧：曲目元数据与来源信息 */}
-          <div className="flex flex-1 min-w-0 items-center gap-3">
-            {/* 封面（带旋转微动效） */}
-            <div className="relative size-11 shrink-0 overflow-hidden rounded-full shadow-md ring-2 ring-white/10">
+          {/* 左侧：曲目元数据与来源信息（点击可展开 Apple Music 沉浸播放器） */}
+          <div
+            onClick={() => {
+              if (currentTrack) setFullscreen(true);
+            }}
+            className={cx(
+              'flex flex-1 min-w-0 items-center gap-3 select-none transition-opacity',
+              currentTrack ? 'cursor-pointer group/info hover:opacity-95' : 'cursor-default',
+            )}
+            title={currentTrack ? '点击展开全屏播放器与歌词 (Apple Music 效果)' : undefined}
+          >
+            {/* 封面（带旋转微动效与 hover 高光放大） */}
+            <div className="relative size-11 shrink-0 overflow-hidden rounded-full shadow-md ring-2 ring-white/10 transition-all duration-300 group-hover/info:scale-105 group-hover/info:ring-[var(--accent)]">
               {currentTrack?.cover ? (
                 <img
                   src={currentTrack.cover}
@@ -161,7 +180,7 @@ export function PlayerBar({ onRequestDownload }: PlayerBarProps): React.ReactEle
             {/* 标题、歌手与音质小标 */}
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
-                <span className="truncate-1 text-[13.5px] font-bold tracking-tight text-white/95">
+                <span className="truncate-1 text-[13.5px] font-bold tracking-tight text-white/95 group-hover/info:text-white transition-colors">
                   {currentTrack?.title || '未选择曲目'}
                 </span>
                 {meta ? (
@@ -375,7 +394,7 @@ export function PlayerBar({ onRequestDownload }: PlayerBarProps): React.ReactEle
 /**
  * 播放队列浮层抽屉组件
  */
-interface PlaylistDrawerProps {
+export interface PlaylistDrawerProps {
   queue: Track[];
   currentIndex: number;
   onSelect: (track: Track) => void;
@@ -384,7 +403,7 @@ interface PlaylistDrawerProps {
   onClose: () => void;
 }
 
-function PlaylistDrawer({
+export function PlaylistDrawer({
   queue,
   currentIndex,
   onSelect,
