@@ -343,8 +343,8 @@ export function LibraryView({
               </div>
             </Card>
 
-            {/* 曲目 */}
-            <div className="min-h-0 flex-1 overflow-y-auto">
+            {/* 固定的批量操作栏：不随长列表滚动，保证选择任意位置曲目时始终可见 */}
+            <div className="shrink-0">
               <SelectionBar
                 total={detail.tracks.length}
                 selected={selected.size}
@@ -377,6 +377,10 @@ export function LibraryView({
                   </>
                 }
               />
+            </div>
+
+            {/* 曲目可滚动列表 */}
+            <div className="min-h-0 flex-1 overflow-y-auto">
               <TrackList
                 tracks={detail.tracks}
                 selected={selected}

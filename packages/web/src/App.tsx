@@ -23,6 +23,7 @@ import { SettingsView } from './views/SettingsView.tsx';
 import { TaskPanel } from './views/TaskDock.tsx';
 import { PlayerBar } from './ui/PlayerBar.tsx';
 import { usePlayer } from './lib/player-context.tsx';
+import { BrandLogo } from './ui/BrandLogo.tsx';
 
 /**
  * 应用外壳。
@@ -148,20 +149,11 @@ export function App(): React.ReactElement {
       {/* 顶栏：居中大胶囊导航 + 整体放大 */}
       <header className="relative z-40 pointer-events-auto mx-auto flex w-full max-w-[1600px] shrink-0 items-center justify-between gap-4 px-5 pt-3.5 pb-2.5">
         {/* 左侧：Logo 与品牌区 */}
-        <div className="flex flex-1 items-center justify-start gap-2.5">
-          <div
-            className="flex size-9 items-center justify-center rounded-[12px] text-[16px] font-black shadow-sm transition-transform duration-200 ease-spring hover:scale-105 select-none"
-            style={{
-              background: 'linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 70%, #9061f9))',
-              color: 'white',
-              boxShadow: '0 4px 14px -2px var(--accent-soft)',
-            }}
-          >
-            ♪
-          </div>
-          <span className="hidden text-[15px] font-bold tracking-tight sm:block select-none">
-            fuck-music
-          </span>
+        <div className="flex flex-1 items-center justify-start">
+          <BrandLogo
+            size="md"
+            onClick={() => setTab('search')}
+          />
         </div>
 
         {/* 中间：居中大圆角胶囊导航栏 */}
