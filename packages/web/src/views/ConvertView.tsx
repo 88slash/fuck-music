@@ -66,11 +66,7 @@ export function ConvertView({ onOpenDock }: { onOpenDock: () => void }): React.R
   const [editorOpen, setEditorOpen] = useState(false);
   const [editing, setEditing] = useState<ConvertProfile | null>(null);
 
-  /* 目录默认指向下载目录 —— 绝大多数情况就是要转刚下的那批 */
-  useEffect(() => {
-    if (settings && !dir) setDir(settings.downloadDir);
-    if (settings && !outDir) setOutDir(settings.convertDir);
-  }, [settings, dir, outDir]);
+  /* 用户手动指定或留空输入，不默认填充服务器内部路径 */
 
   const activeProfile = profiles.find((p) => p.id === profileId);
   const ffmpegOk = health?.ffmpeg.available === true;

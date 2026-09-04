@@ -256,6 +256,9 @@ export function registerSettingsRoutes(app: FastifyInstance): void {
           if (!selected) return { cancelled: true };
           return { path: selected, cancelled: false };
         } else {
+          if (!process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) {
+            throw Errors.badRequest('服务器无桌面环境，无法弹出本地文件窗口，请直接手动输入路径');
+          }
           try {
             const { stdout } = await execFileAsync('zenity', ['--file-selection', '--directory', '--title=请选择文件夹']);
             const selected = stdout.trim();
@@ -271,7 +274,7 @@ export function registerSettingsRoutes(app: FastifyInstance): void {
         if (msg.includes('User canceled') || msg.includes('用户已取消') || err?.code === 1) {
           return { cancelled: true };
         }
-        throw Errors.badRequest(`无法唤起系统选择框：${err.message}`);
+        throw Errors.badRequest(err?.message || '无法唤起系统选择框');
       }
     }),
   );
