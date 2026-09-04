@@ -7,6 +7,7 @@ import {
   Button,
   Card,
   Chip,
+  ConfirmModal,
   Empty,
   ErrorNote,
   IconButton,
@@ -132,17 +133,24 @@ export function LibraryView({
     [filteredTracks, selected],
   );
 
+  const [deleteTarget, setDeleteTarget] = useState<{ key: string; name: string } | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
   /* ---------------- 操作 ---------------- */
 
-  const doDelete = async (key: string, name: string): Promise<void> => {
-    if (!window.confirm(`删除歌单「${name}」？\n\n只是从本地歌单库移除，已经下载的文件不受影响。`)) return;
+  const confirmDelete = async (): Promise<void> => {
+    if (!deleteTarget) return;
+    setDeleting(true);
     try {
-      await api.deletePlaylist(key);
-      toast.ok('已删除');
-      if (activeKey === key) setActiveKey(null);
+      await api.deletePlaylist(deleteTarget.key);
+      toast.ok('已删除歌单');
+      if (activeKey === deleteTarget.key) setActiveKey(null);
+      setDeleteTarget(null);
       await loadList();
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : '删除失败');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -327,7 +335,7 @@ export function LibraryView({
                   <ExportMenu localKey={activeKey} />
                   <IconButton
                     label="删除歌单"
-                    onClick={() => void doDelete(activeKey, detail.name)}
+                    onClick={() => setDeleteTarget({ key: activeKey, name: detail.name })}
                   >
                     <IconTrash size={15} />
                   </IconButton>
@@ -400,6 +408,31 @@ export function LibraryView({
       ) : null}
 
       <InspectDialog track={inspecting} onClose={() => setInspecting(null)} />
+
+      {/* 删除歌单确认弹窗 */}
+      <ConfirmModal
+        open={Boolean(deleteTarget)}
+        danger
+        title="删除歌单"
+        confirmText="确认删除"
+        loading={deleting}
+        message={
+          deleteTarget ? (
+            <div className="space-y-2">
+              <p>
+                确定要从本地歌单库移除歌单「<span className="font-semibold text-white">{deleteTarget.name}</span>」吗？
+              </p>
+              <p className="text-[12px] opacity-75">
+                提示：只是从本地歌单库移除，已经下载的本地音频文件不受影响。
+              </p>
+            </div>
+          ) : null
+        }
+        onClose={() => {
+          if (!deleting) setDeleteTarget(null);
+        }}
+        onConfirm={confirmDelete}
+      />
     </div>
   );
 }

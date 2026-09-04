@@ -617,6 +617,117 @@ export function Modal({
 }
 
 /* ------------------------------------------------------------------ *
+ * 确认对话框 (ConfirmModal)
+ * ------------------------------------------------------------------ */
+
+export function ConfirmModal({
+  open,
+  onClose,
+  onConfirm,
+  title = '确认操作',
+  message,
+  confirmText = '确认',
+  cancelText = '取消',
+  danger = false,
+  loading = false,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onConfirm: () => void | Promise<void>;
+  title?: string;
+  message: ReactNode;
+  confirmText?: string;
+  cancelText?: string;
+  danger?: boolean;
+  loading?: boolean;
+}): React.ReactElement | null {
+  const titleId = useId();
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape' && !loading) onClose();
+      if (e.key === 'Enter' && !loading) {
+        e.preventDefault();
+        void onConfirm();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose, onConfirm, loading]);
+
+  if (!open) return null;
+
+  return createPortal(
+    <div
+      className="animate-fade-in fixed inset-0 z-90 flex items-center justify-center p-4 select-none"
+      style={{ background: 'rgb(0 0 0 / 0.55)', backdropFilter: 'blur(6px)' }}
+      onClick={() => {
+        if (!loading) onClose();
+      }}
+      role="presentation"
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className="glass-strong animate-fade-up flex w-full max-w-[420px] flex-col overflow-hidden rounded-[24px] p-6 shadow-2xl"
+        style={{
+          background: 'var(--glass-bg)',
+          backdropFilter: 'blur(36px) saturate(200%)',
+          WebkitBackdropFilter: 'blur(36px) saturate(200%)',
+          boxShadow: '0 24px 60px -12px rgba(0, 0, 0, 0.75), 0 0 0 1px var(--glass-border-strong)',
+        }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start gap-3.5">
+          <div
+            className={cx(
+              'flex size-11 shrink-0 items-center justify-center rounded-full shadow-sm',
+              danger ? 'bg-[var(--danger)]/15 text-[var(--danger)]' : 'bg-[var(--accent)]/15 text-[var(--accent)]',
+            )}
+          >
+            {danger ? <IconAlert size={22} /> : <IconInfo size={22} />}
+          </div>
+
+          <div className="min-w-0 flex-1 pt-0.5">
+            <h3 id={titleId} className="text-[15.5px] font-bold tracking-tight text-white/95">
+              {title}
+            </h3>
+            <div className="text-dim mt-2 text-[13px] leading-relaxed text-white/70">
+              {message}
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-6 flex items-center justify-end gap-2.5">
+          <Button
+            variant="glass"
+            disabled={loading}
+            onClick={onClose}
+            className="rounded-full px-4 text-[13px]"
+          >
+            {cancelText}
+          </Button>
+          <Button
+            variant={danger ? 'danger' : 'primary'}
+            loading={loading}
+            onClick={() => void onConfirm()}
+            className={cx(
+              'rounded-full px-4 text-[13px] font-semibold',
+              danger && '!bg-[var(--danger)] !text-white hover:brightness-110 shadow-md',
+            )}
+          >
+            {confirmText}
+          </Button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+/* ------------------------------------------------------------------ *
  * 进度条
  * ------------------------------------------------------------------ */
 

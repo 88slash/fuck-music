@@ -7,6 +7,7 @@ import {
   Button,
   Card,
   Chip,
+  ConfirmModal,
   Dot,
   IconButton,
   Input,
@@ -578,10 +579,22 @@ function PluginSection(): React.ReactElement {
     }
   };
 
-  const remove = async (id: string, name: string): Promise<void> => {
-    if (!window.confirm(`删除音源插件「${name}」？`)) return;
-    await api.deletePlugin(id).catch(() => toast.error('删除失败'));
-    await load();
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const confirmRemove = async (): Promise<void> => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      await api.deletePlugin(deleteTarget.id);
+      toast.ok('已删除音源插件');
+      setDeleteTarget(null);
+      await load();
+    } catch {
+      toast.error('删除失败');
+    } finally {
+      setDeleting(false);
+    }
   };
 
   const updateFromUrl = async (p: SourcePlugin): Promise<void> => {
@@ -689,7 +702,7 @@ function PluginSection(): React.ReactElement {
               >
                 <IconPlugin size={13} />
               </IconButton>
-              <IconButton size="sm" label="删除" onClick={() => void remove(p.id, p.name)}>
+              <IconButton size="sm" label="删除" onClick={() => setDeleteTarget({ id: p.id, name: p.name })}>
                 <IconTrash size={13} />
               </IconButton>
             </div>
@@ -717,6 +730,25 @@ function PluginSection(): React.ReactElement {
           setImportUrlOpen(false);
           void load();
         }}
+      />
+
+      <ConfirmModal
+        open={Boolean(deleteTarget)}
+        danger
+        title="删除音源插件"
+        confirmText="确认删除"
+        loading={deleting}
+        message={
+          deleteTarget ? (
+            <p>
+              确定要删除音源插件「<span className="font-semibold text-white">{deleteTarget.name}</span>」吗？
+            </p>
+          ) : null
+        }
+        onClose={() => {
+          if (!deleting) setDeleteTarget(null);
+        }}
+        onConfirm={confirmRemove}
       />
     </>
   );
