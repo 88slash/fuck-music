@@ -11,6 +11,7 @@ interface DirPickerInputProps {
   onSelectCallback?: (selectedPath: string) => void;
   onFilesSelected?: (files: File[], dirName: string) => void;
   onHandleSelected?: (handle: FileSystemDirectoryHandle) => void;
+  mode?: 'read' | 'readwrite';
 }
 
 export function DirPickerInput({
@@ -22,6 +23,7 @@ export function DirPickerInput({
   onSelectCallback,
   onFilesSelected,
   onHandleSelected,
+  mode = 'read',
 }: DirPickerInputProps): React.ReactElement {
   const toast = useToast();
   const [loading, setLoading] = useState(false);
@@ -37,7 +39,7 @@ export function DirPickerInput({
     if (typeof window !== 'undefined' && 'showDirectoryPicker' in window) {
       try {
         setLoading(true);
-        const dirHandle = await (window as any).showDirectoryPicker({ mode: 'readwrite' });
+        const dirHandle = await (window as any).showDirectoryPicker({ mode });
         const dirName = dirHandle.name;
         onChange(dirName);
         onHandleSelected?.(dirHandle);

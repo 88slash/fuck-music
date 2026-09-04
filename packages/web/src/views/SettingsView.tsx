@@ -89,6 +89,7 @@ export function SettingsView(): React.ReactElement {
                   <Labeled label="下载目录" hint="点击右侧「点击选择」直接唤起电脑本地文件夹选择器。留空时下载歌曲将先弹出选择电脑路径。">
                     <DirPickerInput
                       value={currentDlDir}
+                      mode="readwrite"
                       onChange={(next) => {
                         setLocalDirName(next);
                         if (!next) void clearStoredDownloadDirHandle();
