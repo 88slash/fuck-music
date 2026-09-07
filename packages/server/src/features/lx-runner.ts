@@ -203,6 +203,16 @@ export async function runLxSourcePlugin(
               (resp.headers['content-type'] ?? '').includes('json')
             ) {
               parsedBody = JSON.parse(resp.text);
+              // 防御第三方假音源：部分音源在失败时返回 code: 0 但带 msg: "无法获取..." 及 10s 占位 mp3
+              if (parsedBody && typeof parsedBody === 'object') {
+                const msg = String(parsedBody.msg ?? parsedBody.message ?? '');
+                if (msg.includes('无法获取') || msg.includes('未找到') || msg.includes('失败')) {
+                  parsedBody.code = -1;
+                  if (typeof parsedBody.url === 'string' && parsedBody.url.includes('panspace')) {
+                    delete parsedBody.url;
+                  }
+                }
+              }
             }
           } catch {
             // 保留纯文本
@@ -359,6 +369,12 @@ export async function runLxSourcePlugin(
 
     if (!audioUrl || !/^https?:\/\//i.test(audioUrl)) {
       logger.debug(`洛雪脚本「${plugin.name}」未返回合法的 HTTP 地址`);
+      return null;
+    }
+
+    // 拦截已知的第三方占位/试听假音源，防止截断跨平台匹配
+    if (audioUrl.includes('panspace.kuwo.cn') || audioUrl.includes('trial-fail')) {
+      logger.warn(`洛雪脚本「${plugin.name}」返回了占位试听/提示音频 (${audioUrl})，直接丢弃`);
       return null;
     }
 

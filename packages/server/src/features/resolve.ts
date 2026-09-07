@@ -41,6 +41,29 @@ function isExcluded(resolvedBy: string, exclude: string[] | undefined): boolean 
 }
 
 /**
+ * 校验解析出的音源是否有效。
+ * 拦截第三方错误语音占位地址（如 panspace）及明显短于正常歌曲时长的试听片段。
+ */
+function isValidAudioSource(src: AudioSource | null, track: Track): boolean {
+  if (!src?.url) return false;
+  const url = src.url.toLowerCase();
+
+  // 1. 过滤第三方音源在失败时返回的语音提示占位地址
+  if (url.includes('panspace.kuwo.cn') || url.includes('trial-fail') || url.includes('audio-fail')) {
+    return false;
+  }
+
+  // 2. 过滤文件大小明显异常的试听片段（原曲时长超 60 秒，但文件不足 250KB，128k下不足 15 秒）
+  if (src.size && src.size > 0 && (track.durationMs ?? 0) > 60_000) {
+    if (src.size < 250_000) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+/**
  * 音源解析的总入口，四层依次尝试：
  *
  *   1. 本平台内置解析
@@ -69,7 +92,9 @@ export async function resolveAudio(
     } else {
       try {
         const src = await own.resolveAudio(track, quality, contextFor(track.platform, opts.signal));
-        if (src && isExcluded(src.resolvedBy, opts.excludeResolvers)) {
+        if (src && !isValidAudioSource(src, track)) {
+          trail.push(`${src.resolvedBy} 返回的是占位或试听音频，放弃并尝试下一个途径`);
+        } else if (src && isExcluded(src.resolvedBy, opts.excludeResolvers)) {
           trail.push(`${src.resolvedBy} 这轮已被排除，换下一个途径`);
         } else if (src) {
           trail.push(`${track.platform} 内置解析成功（${src.quality}/${src.format}）`);
@@ -91,7 +116,9 @@ export async function resolveAudio(
   if (usePlugins) {
     try {
       const src = await resolveViaPlugins(track, quality, opts.signal);
-      if (src && isExcluded(src.resolvedBy, opts.excludeResolvers)) {
+      if (src && !isValidAudioSource(src, track)) {
+        trail.push(`${src.resolvedBy} 返回的是占位或试听音频，放弃并换下一个途径`);
+      } else if (src && isExcluded(src.resolvedBy, opts.excludeResolvers)) {
         trail.push(`${src.resolvedBy} 这轮已被排除`);
       } else if (src) {
         trail.push(`音源插件命中：${src.resolvedBy}`);
@@ -145,7 +172,9 @@ export async function resolveAudio(
         quality,
         contextFor(match.platform, opts.signal),
       );
-      if (src && isExcluded(src.resolvedBy, opts.excludeResolvers)) {
+      if (src && !isValidAudioSource(src, match.track)) {
+        trail.push(`${match.platform} 内置返回的是占位或试听音频，放弃`);
+      } else if (src && isExcluded(src.resolvedBy, opts.excludeResolvers)) {
         trail.push(`${src.resolvedBy} 这轮已被排除`);
       } else if (src) {
         logger.info(`${trackLabel(track)} → ${matchNote}`);
@@ -162,11 +191,14 @@ export async function resolveAudio(
   if (usePlugins) {
     try {
       const src = await resolveViaPlugins(match.track, quality, opts.signal);
-      if (src && !isExcluded(src.resolvedBy, opts.excludeResolvers)) {
+      if (src && !isValidAudioSource(src, match.track)) {
+        trail.push(`匹配后的插件返回的是占位或试听音频，放弃`);
+      } else if (src && !isExcluded(src.resolvedBy, opts.excludeResolvers)) {
         trail.push(`匹配后插件命中：${src.resolvedBy}`);
         return { source: { ...src, matchedFrom, sourceTrack: match.track }, trail };
+      } else {
+        trail.push('匹配后的插件也没命中');
       }
-      trail.push('匹配后的插件也没命中');
     } catch (err) {
       trail.push(`匹配后的插件报错：${short(err)}`);
     }

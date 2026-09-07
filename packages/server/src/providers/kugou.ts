@@ -344,6 +344,12 @@ export const kugouProvider: MusicProvider = {
       );
       const url = res.url?.find((u) => /^https?:/.test(u));
       if (url) {
+        // 过滤官方返回的 10 秒试听片段（原曲时长超 1 分钟，但返回文件小于 300KB）
+        if (res.fileSize && (track.durationMs ?? 0) > 60_000 && res.fileSize < 300_000) {
+          logger.debug(`酷狗内置接口返回的是极小试听切片 (${res.fileSize} 字节)，放弃并交给后续途径`);
+          return null;
+        }
+
         return {
           url,
           quality: (res.bitRate ?? 0) >= 320 ? '320k' : '128k',
