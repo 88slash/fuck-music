@@ -27,6 +27,19 @@
   --animate-scale-fade: scale-fade 0.35s cubic-bezier(0.16, 1, 0.3, 1);
   --animate-drift: drift 26s ease-in-out infinite alternate;
   --animate-shimmer: shimmer 1.6s linear infinite;
+  --animate-shake: shake 0.4s ease-in-out;
+}
+
+@keyframes shake {
+  0%, 100% {
+    transform: translateX(0);
+  }
+  20%, 60% {
+    transform: translateX(-8px);
+  }
+  40%, 80% {
+    transform: translateX(8px);
+  }
 }
 
 @keyframes scale-fade {

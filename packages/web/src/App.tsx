@@ -9,12 +9,14 @@ import {
   IconDownload,
   IconImport,
   IconLibrary,
+  IconLock,
   IconMoon,
   IconPlus,
   IconSearch,
   IconSettings,
   IconSun,
 } from './ui/icons.tsx';
+import { useAuth } from './lib/auth-context.tsx';
 import { SearchView } from './views/SearchView.tsx';
 import { ImportView } from './views/ImportView.tsx';
 import { LibraryView } from './views/LibraryView.tsx';
@@ -65,6 +67,7 @@ const TABS: { id: Tab; label: string; icon: React.ReactElement }[] = [
 
 export function App(): React.ReactElement {
   const { theme, setTheme, health, settings } = useApp();
+  const { logout } = useAuth();
   const { currentTrack, queue, togglePlay, next, prev } = usePlayer();
   const toast = useToast();
   const taskState = useTaskStream();
@@ -314,6 +317,14 @@ export function App(): React.ReactElement {
             onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
           >
             {theme === 'light' ? <IconMoon size={16} /> : <IconSun size={16} />}
+          </IconButton>
+
+          <IconButton
+            size="sm"
+            label="锁定网站并退出"
+            onClick={logout}
+          >
+            <IconLock size={15} />
           </IconButton>
         </div>
       </header>

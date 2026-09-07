@@ -25,11 +25,13 @@ import { DirPickerInput } from '../ui/DirPickerInput.tsx';
 import {
   IconFolder,
   IconImport,
+  IconLock,
   IconPlugin,
   IconPlus,
   IconRefresh,
   IconTrash,
 } from '../ui/icons.tsx';
+import { useAuth } from '../lib/auth-context.tsx';
 import { getStoredDirName, storeDownloadDirHandle, clearStoredDownloadDirHandle } from '../lib/dir-handle.ts';
 
 /**
@@ -42,6 +44,7 @@ import { getStoredDirName, storeDownloadDirHandle, clearStoredDownloadDirHandle 
 
 export function SettingsView(): React.ReactElement {
   const { settings, patchSettings, health, refreshHealth, theme, setTheme, profiles } = useApp();
+  const { logout } = useAuth();
   const toast = useToast();
 
   const [draft, setDraft] = useState<Partial<AppSettings>>({});
@@ -300,6 +303,25 @@ export function SettingsView(): React.ReactElement {
                 <p className="text-faint mt-2 text-[11.5px] leading-relaxed">
                   界面的强调色会跟随当前选中的音乐平台变化。
                 </p>
+              </Card>
+
+              {/* ---- 访问与安全 ---- */}
+              <Card>
+                <SectionTitle hint="保护当前网站访问安全，输入授权密码即可解除锁定。">访问安全</SectionTitle>
+                <div className="flex items-center justify-between gap-4 py-1">
+                  <div>
+                    <div className="text-[13px] font-medium text-normal">站点访问保护</div>
+                    <div className="text-dim mt-0.5 text-[12px]">已通过密码授权并保存在本地设备</div>
+                  </div>
+                  <Button
+                    variant="danger"
+                    size="sm"
+                    onClick={logout}
+                    icon={<IconLock size={14} />}
+                  >
+                    锁定网站并退出
+                  </Button>
+                </div>
               </Card>
             </div>
 
