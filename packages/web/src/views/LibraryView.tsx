@@ -73,6 +73,7 @@ export function LibraryView({
   const [inspecting, setInspecting] = useState<Track | null>(null);
   const [downloadOpen, setDownloadOpen] = useState(false);
   const [working, setWorking] = useState(false);
+  const [mobileShowDetail, setMobileShowDetail] = useState(false);
 
   /* ---------------- 列表 ---------------- */
 
@@ -226,7 +227,7 @@ export function LibraryView({
   return (
     <div className="flex h-full min-h-0 gap-3">
       {/* 左：歌单列表 */}
-      <div className="flex w-60 shrink-0 flex-col gap-2">
+      <div className={cx('flex flex-col gap-2 shrink-0', mobileShowDetail ? 'hidden md:flex md:w-60' : 'w-full md:w-60')}>
         <Input
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
@@ -251,7 +252,10 @@ export function LibraryView({
                   <button
                     key={p.localKey}
                     type="button"
-                    onClick={() => setActiveKey(p.localKey)}
+                    onClick={() => {
+                      setActiveKey(p.localKey);
+                      setMobileShowDetail(true);
+                    }}
                     className={cx(
                       'glass-row group flex w-full items-center gap-2.5 rounded-[10px] px-2 py-2 text-left',
                       active && 'selected-mark',
@@ -293,7 +297,7 @@ export function LibraryView({
       </div>
 
       {/* 右：详情 */}
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className={cx('min-w-0 flex-1 flex-col', !mobileShowDetail ? 'hidden md:flex' : 'flex w-full')}>
         {error ? (
           <div className="pb-3">
             <ErrorNote error={error} onDismiss={() => setError(null)} />
@@ -312,6 +316,17 @@ export function LibraryView({
           <Empty title="读不到这个歌单" />
         ) : (
           <>
+            {/* 移动端返回歌单列表按钮 */}
+            <div className="md:hidden pb-2.5">
+              <button
+                type="button"
+                onClick={() => setMobileShowDetail(false)}
+                className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[var(--accent)] hover:opacity-80 active:scale-95 transition-all"
+              >
+                <span>← 返回歌单列表</span>
+              </button>
+            </div>
+
             {/* 头部 */}
             <Card className="mb-3 shrink-0">
               <div className="flex flex-wrap items-start gap-3">

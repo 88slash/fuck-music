@@ -129,10 +129,10 @@ export function PlayerBar({ onRequestDownload }: PlayerBarProps): React.ReactEle
       {/* 浮动吸底毛玻璃大胶囊播放条 */}
       <div
         id="fm-player-bar"
-        className="fixed bottom-3.5 left-1/2 -translate-x-1/2 z-40 w-[95%] max-w-[1240px] select-none pointer-events-auto animate-fade-up"
+        className="fixed bottom-[calc(4.2rem+env(safe-area-inset-bottom,0px))] md:bottom-3.5 left-1/2 -translate-x-1/2 z-40 w-[95%] max-w-[1240px] select-none pointer-events-auto animate-fade-up"
       >
         <div
-          className="glass relative flex items-center justify-between gap-4 rounded-full px-4 py-2.5 shadow-2xl transition-all duration-300"
+          className="glass relative flex items-center justify-between gap-3 md:gap-4 rounded-full px-3.5 md:px-4 py-2 md:py-2.5 shadow-2xl transition-all duration-300"
           style={{
             background: 'var(--glass-bg)',
             backdropFilter: 'blur(28px) saturate(190%)',
@@ -140,19 +140,27 @@ export function PlayerBar({ onRequestDownload }: PlayerBarProps): React.ReactEle
             boxShadow: '0 16px 40px -10px rgba(0, 0, 0, 0.5), 0 0 0 1px var(--glass-border-strong)',
           }}
         >
+          {/* 移动端专属微型顶部播放进度条 */}
+          <div className="md:hidden absolute top-0 inset-x-4 h-[2px] bg-white/10 rounded-full overflow-hidden">
+            <div
+              className="h-full bg-[var(--accent)] transition-all duration-100 rounded-full"
+              style={{ width: `${progressPercent}%` }}
+            />
+          </div>
+
           {/* 左侧：曲目元数据与来源信息（点击可展开 Apple Music 沉浸播放器） */}
           <div
             onClick={() => {
               if (currentTrack) setFullscreen(true);
             }}
             className={cx(
-              'flex flex-1 min-w-0 items-center gap-3 select-none transition-opacity',
+              'flex flex-1 min-w-0 items-center gap-2.5 md:gap-3 select-none transition-opacity',
               currentTrack ? 'cursor-pointer group/info hover:opacity-95' : 'cursor-default',
             )}
             title={currentTrack ? '点击展开全屏播放器与歌词 (Apple Music 效果)' : undefined}
           >
             {/* 封面（带旋转微动效与 hover 高光放大） */}
-            <div className="relative size-11 shrink-0 overflow-hidden rounded-full shadow-md ring-2 ring-white/10 transition-all duration-300 group-hover/info:scale-105 group-hover/info:ring-[var(--accent)]">
+            <div className="relative size-10 md:size-11 shrink-0 overflow-hidden rounded-full shadow-md ring-2 ring-white/10 transition-all duration-300 group-hover/info:scale-105 group-hover/info:ring-[var(--accent)]">
               {currentTrack?.cover ? (
                 <img
                   src={currentTrack.cover}
@@ -180,7 +188,7 @@ export function PlayerBar({ onRequestDownload }: PlayerBarProps): React.ReactEle
             {/* 标题、歌手与音质小标 */}
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
-                <span className="truncate-1 text-[13.5px] font-bold tracking-tight text-white/95 group-hover/info:text-white transition-colors">
+                <span className="truncate-1 text-[13px] md:text-[13.5px] font-bold tracking-tight text-white/95 group-hover/info:text-white transition-colors">
                   {currentTrack?.title || '未选择曲目'}
                 </span>
                 {meta ? (
@@ -189,20 +197,20 @@ export function PlayerBar({ onRequestDownload }: PlayerBarProps): React.ReactEle
                   </Tag>
                 ) : null}
                 {resolvedSource?.quality ? (
-                  <Tag color="var(--accent)" title={`解析来源: ${resolvedSource.resolvedBy}`}>
+                  <Tag color="var(--accent)" className="hidden sm:inline-flex" title={`解析来源: ${resolvedSource.resolvedBy}`}>
                     {resolvedSource.quality.toUpperCase()}
                   </Tag>
                 ) : null}
               </div>
-              <div className="text-faint truncate-1 mt-0.5 text-[11.5px] text-white/60">
+              <div className="text-faint truncate-1 mt-0.5 text-[11px] md:text-[11.5px] text-white/60">
                 {currentTrack ? artistsToString(currentTrack.artists) : '点击列表曲目即可播放'}
-                {currentTrack?.album ? <span className="opacity-70"> · {currentTrack.album}</span> : null}
+                {currentTrack?.album ? <span className="opacity-70 hidden sm:inline"> · {currentTrack.album}</span> : null}
               </div>
             </div>
           </div>
 
-          {/* 中间：主控制区与进度条 */}
-          <div className="flex flex-[1.6] max-w-[580px] flex-col items-center justify-center gap-1.5">
+          {/* 中间：桌面端主控制区与进度条（移动端精简到全屏中展示） */}
+          <div className="hidden md:flex flex-[1.6] max-w-[580px] flex-col items-center justify-center gap-1.5">
             {/* 控制按钮组 */}
             <div className="flex items-center gap-2.5">
               {/* 播放模式切换 */}
@@ -238,7 +246,7 @@ export function PlayerBar({ onRequestDownload }: PlayerBarProps): React.ReactEle
                 aria-label={isPlaying ? '暂停' : '播放'}
                 onClick={togglePlay}
                 disabled={isLoading && !currentTrack}
-                className="relative flex size-10 items-center justify-center rounded-full text-white shadow-lg transition-transform duration-200 ease-spring hover:scale-105 active:scale-95 focus:outline-none"
+                className="relative flex size-10 items-center justify-center rounded-full text-white shadow-lg transition-transform duration-200 ease-spring hover:scale-105 active:scale-95 focus:outline-none cursor-pointer"
                 style={{
                   background: 'linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 70%, #9061f9))',
                   boxShadow: '0 4px 16px -2px var(--accent-soft)',
@@ -270,7 +278,7 @@ export function PlayerBar({ onRequestDownload }: PlayerBarProps): React.ReactEle
               <button
                 type="button"
                 onClick={cycleSpeed}
-                className="text-faint hover:text-white rounded-full px-1.5 py-0.5 text-[10.5px] font-semibold tracking-wider transition-colors hover:bg-white/10"
+                className="text-faint hover:text-white rounded-full px-1.5 py-0.5 text-[10.5px] font-semibold tracking-wider transition-colors hover:bg-white/10 cursor-pointer"
                 title="切换播放倍速"
               >
                 {playbackRate}x
@@ -331,8 +339,8 @@ export function PlayerBar({ onRequestDownload }: PlayerBarProps): React.ReactEle
             </div>
           </div>
 
-          {/* 右侧：辅助功能（下载 / 音量 / 播放列表展开） */}
-          <div className="flex flex-1 items-center justify-end gap-2.5">
+          {/* 右侧桌面端：辅助功能（下载 / 音量 / 播放列表展开） */}
+          <div className="hidden md:flex flex-1 items-center justify-end gap-2.5">
             {/* 下载当前播放曲目 */}
             {currentTrack && onRequestDownload ? (
               <IconButton
@@ -375,7 +383,7 @@ export function PlayerBar({ onRequestDownload }: PlayerBarProps): React.ReactEle
               onClick={() => setDrawerOpen((v) => !v)}
               aria-label="查看播放队列"
               className={cx(
-                'relative flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-medium transition-all duration-200',
+                'relative flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-medium transition-all duration-200 cursor-pointer',
                 drawerOpen
                   ? 'bg-[var(--accent)] text-white shadow-sm'
                   : 'bg-white/10 text-white/80 hover:bg-white/15 hover:text-white',
@@ -384,6 +392,43 @@ export function PlayerBar({ onRequestDownload }: PlayerBarProps): React.ReactEle
               <IconListMusic size={15} />
               <span className="tnum text-[11px] font-bold">{queue.length}</span>
             </button>
+          </div>
+
+          {/* 移动端专属 Mini 播放器触控键 */}
+          <div className="flex md:hidden shrink-0 items-center gap-0.5" onClick={(e) => e.stopPropagation()}>
+            <IconButton
+              size="sm"
+              label={isPlaying ? '暂停' : '播放'}
+              onClick={togglePlay}
+              className="text-white"
+            >
+              {isLoading ? (
+                <IconSpinner size={16} />
+              ) : isPlaying ? (
+                <IconPause size={17} />
+              ) : (
+                <IconPlay size={17} />
+              )}
+            </IconButton>
+
+            <IconButton
+              size="sm"
+              label="下一首"
+              onClick={next}
+              disabled={queue.length === 0}
+              className="text-white/80"
+            >
+              <IconNext size={16} />
+            </IconButton>
+
+            <IconButton
+              size="sm"
+              label="播放列表"
+              onClick={() => setDrawerOpen((v) => !v)}
+              className={cx('text-white/75', drawerOpen && 'text-[var(--accent)]')}
+            >
+              <IconListMusic size={16} />
+            </IconButton>
           </div>
         </div>
       </div>

@@ -200,7 +200,7 @@ export function ConvertView({ onOpenDock }: { onOpenDock: () => void }): React.R
   /* ---------------- 渲染 ---------------- */
 
   return (
-    <div className="flex h-full min-h-0 gap-3">
+    <div className="flex flex-col lg:flex-row h-full min-h-0 gap-3 overflow-y-auto lg:overflow-visible custom-scrollbar">
       {/* 左：文件选择 */}
       <div className="flex min-w-0 flex-1 flex-col gap-3">
         <Card className="shrink-0">
@@ -365,7 +365,7 @@ export function ConvertView({ onOpenDock }: { onOpenDock: () => void }): React.R
         主操作按钮和输出设置永远完整可见，列表自己伸缩。
         换成 max-h-[Nvh] 的话，矮屏上照样会把后面的内容挤出滚动区。
       */}
-      <div className="flex w-72 shrink-0 flex-col gap-3">
+      <div className="flex w-full lg:w-72 shrink-0 flex-col gap-3">
         {!ffmpegOk ? (
           <div
             className="shrink-0 rounded-[13px] border px-3.5 py-3 text-[12px] leading-relaxed"

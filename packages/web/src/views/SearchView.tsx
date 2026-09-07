@@ -191,7 +191,7 @@ export function SearchView({
           <div className="w-full max-w-2xl space-y-6">
             {/* Hero 标题与说明 */}
             <div className="text-center space-y-2 select-none">
-              <h1 className="text-[32px] sm:text-[38px] font-black tracking-tight bg-gradient-to-r from-[var(--text-primary)] via-[var(--accent)] to-[var(--text-primary)] bg-clip-text text-transparent">
+              <h1 className="text-[26px] sm:text-[38px] font-black tracking-tight bg-gradient-to-r from-[var(--text-primary)] via-[var(--accent)] to-[var(--text-primary)] bg-clip-text text-transparent">
                 想听什么？
               </h1>
               <p className="text-faint text-[13.5px]">

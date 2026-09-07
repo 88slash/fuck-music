@@ -227,7 +227,7 @@ export function FullscreenPlayer({
       </div>
 
       {/* 2. 顶部导航与收起区 */}
-      <header className="relative z-10 flex h-16 shrink-0 items-center justify-between px-6 lg:px-12">
+      <header className="relative z-10 flex h-14 sm:h-16 shrink-0 items-center justify-between px-4 sm:px-6 lg:px-12 pt-[env(safe-area-inset-top,0px)]">
         {/* 左侧：收起播放器大胶囊 */}
         <button
           type="button"
@@ -267,17 +267,17 @@ export function FullscreenPlayer({
       </header>
 
       {/* 3. 核心展示区域：左侧大封面与歌曲信息，右侧 Apple Music 动态歌词 */}
-      <main className="relative z-10 mx-auto flex w-full max-w-[1400px] min-h-0 flex-1 flex-col lg:flex-row items-center justify-center gap-8 lg:gap-16 px-6 lg:px-12 py-2">
+      <main className="relative z-10 mx-auto flex w-full max-w-[1400px] min-h-0 flex-1 flex-col lg:flex-row items-center justify-center gap-4 sm:gap-8 lg:gap-16 px-4 sm:px-6 lg:px-12 py-2 overflow-hidden">
         {/* 左栏：拟物大封面 + 歌曲信息 */}
-        <section className="flex flex-col items-center lg:items-start text-center lg:text-left shrink-0 w-full max-w-[340px] sm:max-w-[400px] lg:max-w-[440px]">
+        <section className="flex flex-col items-center lg:items-start text-center lg:text-left shrink-0 w-full max-w-[180px] sm:max-w-[280px] lg:max-w-[440px]">
           {/* 大封面 */}
           <div
             className={cx(
-              'relative aspect-square w-full rounded-[28px] overflow-hidden transition-all duration-700 select-none ring-1 ring-white/15',
+              'relative aspect-square w-full rounded-[20px] sm:rounded-[28px] overflow-hidden transition-all duration-700 select-none ring-1 ring-white/15',
               isPlaying ? 'scale-100' : 'scale-[0.94] opacity-90',
             )}
             style={{
-              boxShadow: '0 28px 70px -15px rgba(0, 0, 0, 0.85), 0 0 1px 1px rgba(255, 255, 255, 0.1)',
+              boxShadow: '0 16px 40px -10px rgba(0, 0, 0, 0.85), 0 0 1px 1px rgba(255, 255, 255, 0.1)',
             }}
           >
             {currentTrack?.cover ? (
@@ -296,25 +296,25 @@ export function FullscreenPlayer({
                     : 'linear-gradient(135deg, #4f46e5, #0f172a)',
                 }}
               >
-                <IconMusic size={72} />
+                <IconMusic size={56} className="sm:size-[72px]" />
               </div>
             )}
           </div>
 
           {/* 歌曲主标题与艺术家 */}
-          <div className="mt-6 w-full min-w-0">
+          <div className="mt-3 sm:mt-6 w-full min-w-0">
             <div className="flex items-center justify-center lg:justify-start gap-2">
-              <h1 className="truncate-1 text-[24px] sm:text-[28px] lg:text-[32px] font-black tracking-tight text-white/95">
+              <h1 className="truncate-1 text-[20px] sm:text-[28px] lg:text-[32px] font-black tracking-tight text-white/95">
                 {currentTrack?.title || '未在播放'}
               </h1>
               {currentTrack?.vip ? (
-                <span className="shrink-0 rounded-full bg-amber-500/20 px-2 py-0.5 text-[10.5px] font-bold text-amber-300 border border-amber-500/30">
+                <span className="shrink-0 rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-300 border border-amber-500/30">
                   VIP
                 </span>
               ) : null}
             </div>
 
-            <p className="truncate-1 mt-1.5 text-[15px] sm:text-[17px] font-medium text-white/70">
+            <p className="truncate-1 mt-1 text-[13.5px] sm:text-[17px] font-medium text-white/70">
               {currentTrack ? artistsToString(currentTrack.artists) : '请从曲库或搜索选择曲目'}
             </p>
           </div>
@@ -322,9 +322,9 @@ export function FullscreenPlayer({
 
         {/* 右栏：Apple Music 同步动态滚动歌词 */}
         <section
-          className="relative flex min-h-0 flex-1 flex-col w-full h-full max-h-[480px] lg:max-h-[600px] overflow-hidden"
+          className="relative flex min-h-0 flex-1 flex-col w-full h-full max-h-[300px] sm:max-h-[440px] lg:max-h-[600px] overflow-hidden"
           style={{
-            maskImage: 'linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 1) 8%, rgba(0, 0, 0, 1) 92%, transparent 100%)',
+            maskImage: 'linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 1) 8%, rgba(0, 0, 1) 92%, transparent 100%)',
             WebkitMaskImage: 'linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 1) 8%, rgba(0, 0, 0, 1) 92%, transparent 100%)',
           }}
         >
@@ -334,7 +334,7 @@ export function FullscreenPlayer({
             ref={lyricContainerRef}
             onWheel={handleLyricsScroll}
             onTouchMove={handleLyricsScroll}
-            className="h-full overflow-y-auto px-4 lg:px-8 py-24 space-y-6 lg:space-y-8 custom-scrollbar text-center lg:text-left scroll-smooth"
+            className="h-full overflow-y-auto px-2 sm:px-4 lg:px-8 py-16 sm:py-24 space-y-4 sm:space-y-6 lg:space-y-8 custom-scrollbar text-center lg:text-left scroll-smooth"
           >
             {loadingLyrics ? (
               <div className="flex h-full flex-col items-center justify-center gap-3 text-white/40">
@@ -364,10 +364,10 @@ export function FullscreenPlayer({
                     className={cx(
                       'cursor-pointer transition-all duration-300 transform select-none rounded-xl px-2 py-1',
                       isActive
-                        ? 'text-[24px] sm:text-[28px] lg:text-[33px] font-black text-white scale-[1.03] origin-center lg:origin-left drop-shadow-[0_4px_16px_rgba(255,255,255,0.25)] opacity-100'
+                        ? 'text-[20px] sm:text-[28px] lg:text-[33px] font-black text-white scale-[1.03] origin-center lg:origin-left drop-shadow-[0_4px_16px_rgba(255,255,255,0.25)] opacity-100'
                         : isPassed
-                          ? 'text-[18px] sm:text-[21px] lg:text-[24px] font-semibold text-white/30 hover:text-white/70 hover:opacity-80 scale-100'
-                          : 'text-[18px] sm:text-[21px] lg:text-[24px] font-semibold text-white/45 hover:text-white/80 hover:opacity-90 scale-100',
+                          ? 'text-[15px] sm:text-[21px] lg:text-[24px] font-semibold text-white/30 hover:text-white/70 hover:opacity-80 scale-100'
+                          : 'text-[15px] sm:text-[21px] lg:text-[24px] font-semibold text-white/45 hover:text-white/80 hover:opacity-90 scale-100',
                     )}
                   >
                     {line.text || '···'}
@@ -380,7 +380,7 @@ export function FullscreenPlayer({
       </main>
 
       {/* 4. 底部播放控制条 */}
-      <footer className="relative z-10 w-full shrink-0 border-t border-white/10 px-6 lg:px-12 pt-3 pb-6">
+      <footer className="relative z-10 w-full shrink-0 border-t border-white/10 px-4 sm:px-6 lg:px-12 pt-3 pb-[max(1.2rem,env(safe-area-inset-bottom,0px))]">
         <div className="mx-auto flex w-full max-w-[1240px] flex-col gap-3">
           {/* 进度条与时间显示 */}
           <div className="flex items-center gap-3 w-full">

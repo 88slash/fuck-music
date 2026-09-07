@@ -199,19 +199,19 @@ export function App(): React.ReactElement {
         <i />
       </div>
 
-      {/* 顶栏：居中大胶囊导航 + 整体放大 */}
-      <header className="relative z-40 pointer-events-auto mx-auto flex w-full max-w-[1600px] shrink-0 items-center justify-between gap-4 px-5 pt-3.5 pb-2.5">
+      {/* 顶栏：桌面端居中大胶囊导航 + 移动端极简紧凑栏 */}
+      <header className="relative z-40 pointer-events-auto mx-auto flex w-full max-w-[1600px] shrink-0 items-center justify-between gap-3 px-3.5 sm:px-5 pt-3 pb-2">
         {/* 左侧：Logo 与品牌区 */}
-        <div className="flex flex-1 items-center justify-start">
+        <div className="flex items-center justify-start">
           <BrandLogo
-            size="md"
+            size="sm"
             onClick={() => switchTab('search')}
           />
         </div>
 
-        {/* 中间：居中大圆角胶囊导航栏 */}
+        {/* 中间：桌面端居中大圆角胶囊导航栏（移动端隐藏，使用吸底导航） */}
         <nav
-          className="glass nav-pill-shadow relative flex flex-none items-center gap-1.5 rounded-full p-1.5 transition-all duration-200 ease-spring select-none"
+          className="hidden md:flex glass nav-pill-shadow relative flex-none items-center gap-1.5 rounded-full p-1.5 transition-all duration-200 ease-spring select-none"
           aria-label="主导航"
           onClick={(e) => {
             // 点击到 nav 容器内边距空白处时智能兜底，选中最近的 Tab
@@ -259,7 +259,7 @@ export function App(): React.ReactElement {
               >
                 <span className="flex items-center gap-2 pointer-events-none transition-transform duration-100 group-active:scale-95">
                   {t.icon}
-                  <span className="hidden sm:inline">{t.label}</span>
+                  <span>{t.label}</span>
                   {isTasks && summary.hasActivity ? (
                     <Dot color="var(--accent)" pulse />
                   ) : isTasks && summary.failed > 0 ? (
@@ -272,30 +272,30 @@ export function App(): React.ReactElement {
         </nav>
 
         {/* 右侧：功能控制区 */}
-        <div className="flex flex-1 items-center justify-end gap-2.5">
+        <div className="flex items-center justify-end gap-1.5 sm:gap-2.5">
           {health && !health.ffmpeg.available ? (
-            <button type="button" onClick={() => switchTab('settings')}>
+            <button type="button" onClick={() => switchTab('settings')} className="hidden sm:inline-block">
               <Tag color="var(--warn)" title="转码功能需要 ffmpeg">
                 缺 ffmpeg
               </Tag>
             </button>
           ) : null}
 
-          {settings?.proxy ? <Tag title={`走代理 ${settings.proxy}`}>代理</Tag> : null}
+          {settings?.proxy ? <Tag className="hidden sm:inline-block" title={`走代理 ${settings.proxy}`}>代理</Tag> : null}
 
           {/* 顶栏常驻任务指示/快速面板按钮 */}
           <button
             type="button"
             onClick={() => setDockOpen((v) => !v)}
             className={cx(
-              'glass flex h-9 items-center gap-2 rounded-full px-3.5 text-[13px] font-medium transition-all duration-200 ease-spring hover:-translate-y-0.5 active:scale-95',
+              'glass flex h-8 sm:h-9 items-center gap-1.5 sm:gap-2 rounded-full px-2.5 sm:px-3.5 text-[12px] sm:text-[13px] font-medium transition-all duration-200 ease-spring hover:-translate-y-0.5 active:scale-95 cursor-pointer',
               dockOpen
                 ? 'border-[var(--accent)] text-accent shadow-sm'
                 : 'text-dim hover:text-normal hover:bg-[var(--glass-bg-hover)]',
             )}
             title="查看任务列表面板（快捷键 `）"
           >
-            <IconDownload size={15} />
+            <IconDownload size={14} />
             <span className="hidden sm:inline">任务</span>
             {summary.hasActivity ? (
               <>
@@ -303,11 +303,11 @@ export function App(): React.ReactElement {
                 <span className="tnum font-semibold text-accent">{summary.percent}%</span>
               </>
             ) : summary.failed > 0 ? (
-              <span className="flex size-4.5 items-center justify-center rounded-full bg-[var(--danger)] text-[10px] font-bold text-white shadow-xs">
+              <span className="flex size-4 items-center justify-center rounded-full bg-[var(--danger)] text-[9px] font-bold text-white shadow-xs">
                 {summary.failed}
               </span>
             ) : summary.done > 0 ? (
-              <span className="text-faint tnum text-[11.5px]">({summary.done})</span>
+              <span className="text-faint tnum text-[11px]">({summary.done})</span>
             ) : null}
           </button>
 
@@ -316,7 +316,7 @@ export function App(): React.ReactElement {
             label={theme === 'light' ? '切换到深色' : '切换到浅色'}
             onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
           >
-            {theme === 'light' ? <IconMoon size={16} /> : <IconSun size={16} />}
+            {theme === 'light' ? <IconMoon size={15} /> : <IconSun size={15} />}
           </IconButton>
 
           <IconButton
@@ -337,12 +337,12 @@ export function App(): React.ReactElement {
         mode="popover"
       />
 
-      {/* 内容主体：每次切换 Tab 触发顺滑淡入微动效，若底栏出现则预留安全高度 */}
+      {/* 内容主体：每次切换 Tab 触发顺滑淡入微动效，预留安全高度 */}
       <main
         key={tab}
         className={cx(
-          'relative z-10 mx-auto min-h-0 w-full max-w-[1600px] flex-1 px-4 animate-fade-in transition-all duration-200',
-          currentTrack || queue.length > 0 ? 'pb-24' : 'pb-3',
+          'relative z-10 mx-auto min-h-0 w-full max-w-[1600px] flex-1 px-3 sm:px-4 animate-fade-in transition-all duration-200',
+          currentTrack || queue.length > 0 ? 'pb-38 md:pb-24' : 'pb-20 md:pb-4',
         )}
       >
         {tab === 'search' ? (
@@ -364,6 +364,43 @@ export function App(): React.ReactElement {
           <SettingsView />
         )}
       </main>
+
+      {/* 移动端专属吸底毛玻璃导航栏 */}
+      <nav
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 glass border-t border-[var(--glass-border)] bg-[var(--bg-elevated)]/90 backdrop-blur-2xl px-1.5 pt-1.5 pb-[max(0.6rem,env(safe-area-inset-bottom,0px))] flex items-center justify-around select-none shadow-[0_-8px_30px_rgba(0,0,0,0.3)] transition-all"
+        aria-label="移动端底部导航"
+      >
+        {TABS.map((t) => {
+          const isTasks = t.id === 'tasks';
+          const active = tab === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => switchTab(t.id)}
+              className={cx(
+                'flex flex-col items-center justify-center flex-1 py-1 rounded-xl transition-all duration-150 cursor-pointer active:scale-90 relative',
+                active ? 'text-[var(--accent)] font-semibold' : 'text-dim hover:text-normal',
+              )}
+            >
+              <span className="relative flex items-center justify-center size-5.5">
+                {t.icon}
+                {isTasks && summary.hasActivity ? (
+                  <span className="absolute -top-1 -right-1 flex size-2">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[var(--accent)] opacity-75" />
+                    <span className="relative inline-flex rounded-full size-2 bg-[var(--accent)]" />
+                  </span>
+                ) : isTasks && summary.failed > 0 ? (
+                  <span className="absolute -top-1.5 -right-2 flex size-3.5 items-center justify-center rounded-full bg-[var(--danger)] text-[8.5px] font-bold text-white">
+                    {summary.failed}
+                  </span>
+                ) : null}
+              </span>
+              <span className="text-[10.5px] mt-0.5 tracking-tight">{t.label}</span>
+            </button>
+          );
+        })}
+      </nav>
 
       {/* 批量下载确认 */}
       <BatchDownloadDialog

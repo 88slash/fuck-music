@@ -107,7 +107,7 @@ export function TrackList({
               containIntrinsicSize: 'auto 46px',
               ...(isSelected ? { background: 'var(--glass-bg)' } : {}),
             }}
-            onClick={selectable ? (e) => toggle(index, e.shiftKey) : undefined}
+            onClick={selectable ? (e) => toggle(index, e.shiftKey) : () => void play(track, tracks)}
             onDoubleClick={() => void play(track, tracks)}
           >
             {/* 序号 / 复选框：同一个位置，hover 时序号变复选框，正在播放显示波形动画 */}
@@ -181,11 +181,11 @@ export function TrackList({
               {formatDuration(track.durationMs)}
             </span>
 
-            {/* 行内操作：默认隐藏，hover 或当前播放时出现 */}
+            {/* 行内操作：移动端始终可见，桌面端 hover 或当前播放时浮现 */}
             <div
               className={cx(
                 'flex shrink-0 items-center gap-0.5 transition-opacity focus-within:opacity-100',
-                isCurrent ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
+                isCurrent ? 'opacity-100' : 'opacity-90 sm:opacity-0 sm:group-hover:opacity-100',
               )}
               onClick={(e) => e.stopPropagation()}
               role="presentation"
