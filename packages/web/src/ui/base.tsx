@@ -560,6 +560,8 @@ export function Modal({
   children,
   footer,
   wide,
+  className,
+  size,
 }: {
   open: boolean;
   onClose: () => void;
@@ -567,6 +569,8 @@ export function Modal({
   children: ReactNode;
   footer?: ReactNode;
   wide?: boolean;
+  className?: string;
+  size?: 'sm' | 'md' | 'lg' | 'xl';
 }): React.ReactElement | null {
   const titleId = useId();
 
@@ -594,7 +598,16 @@ export function Modal({
         aria-labelledby={titleId}
         className={cx(
           'glass-strong animate-fade-up flex max-h-[85vh] w-full flex-col overflow-hidden rounded-[20px]',
-          wide ? 'max-w-2xl' : 'max-w-md',
+          size === 'xl'
+            ? 'max-w-4xl'
+            : size === 'lg'
+              ? 'max-w-3xl'
+              : size === 'sm'
+                ? 'max-w-sm'
+                : wide
+                  ? 'max-w-2xl'
+                  : 'max-w-md',
+          className,
         )}
         onClick={(e) => e.stopPropagation()}
       >

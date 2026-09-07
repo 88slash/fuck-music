@@ -17,6 +17,7 @@ import {
 import { IconClose, IconDownload, IconPlay, IconSearch } from '../ui/icons.tsx';
 import { SelectionBar, TrackList } from '../ui/TrackList.tsx';
 import { InspectDialog } from './InspectDialog.tsx';
+import { CollectionDetailModal } from './CollectionDetailModal.tsx';
 import { usePlayer } from '../lib/player-context.tsx';
 
 /**
@@ -49,6 +50,10 @@ export function SearchView({
   const [error, setError] = useState<ApiError | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [inspecting, setInspecting] = useState<Track | null>(null);
+
+  // 专辑/歌单/歌手详情弹窗状态
+  const [activeCollection, setActiveCollection] = useState<import('@fm/shared').Playlist | null>(null);
+  const [activeCollectionKind, setActiveCollectionKind] = useState<'playlist' | 'album' | 'artist'>('album');
 
   const inputRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -154,13 +159,14 @@ export function SearchView({
   ): Promise<void> => {
     setExpanding(id);
     try {
-      const res = await api.importRef({ platform, type: kind, id }, true);
+      // 纯查看模式：save = false，不直接存库，也不直接弹出全量下载
+      const res = await api.importRef({ platform, type: kind, id }, false);
       if (!res.playlist.tracks.length) {
         toast.error('这里面没有取到歌曲');
         return;
       }
-      toast.ok(`「${res.playlist.name}」已存入歌单库`, `${res.playlist.tracks.length} 首，接下来确认下载`);
-      onDownloadTracks(res.playlist.tracks, name || res.playlist.name);
+      setActiveCollection(res.playlist);
+      setActiveCollectionKind(kind);
     } catch (err) {
       const e = err instanceof ApiError ? err : null;
       toast.error(e?.message ?? '打不开', e?.hint);
@@ -463,6 +469,15 @@ export function SearchView({
       ) : null}
 
       <InspectDialog track={inspecting} onClose={() => setInspecting(null)} />
+
+      <CollectionDetailModal
+        collection={activeCollection}
+        kind={activeCollectionKind}
+        open={activeCollection !== null}
+        onClose={() => setActiveCollection(null)}
+        onDownloadTracks={onDownloadTracks}
+        onAddToPlaylist={onAddToPlaylist}
+      />
     </div>
   );
 }
@@ -560,10 +575,10 @@ function CollectionGrid({
               </span>
             ) : null}
             <span
-              className="absolute inset-0 flex items-center justify-center text-[12px] font-medium opacity-0 transition-opacity group-hover:opacity-100"
-              style={{ background: 'rgb(0 0 0 / 0.45)' }}
+              className="absolute inset-0 flex items-center justify-center text-[12px] font-medium opacity-0 transition-opacity group-hover:opacity-100 text-white"
+              style={{ background: 'rgb(0 0 0 / 0.55)' }}
             >
-              导入并下载
+              查看播放
             </span>
           </div>
           <div className="min-w-0">
