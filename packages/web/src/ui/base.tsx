@@ -137,7 +137,7 @@ export function Input({
   return (
     <label
       className={cx(
-        'glass flex items-center gap-3 transition-all duration-200 ease-spring',
+        'glass relative flex items-center gap-3 transition-all duration-200 ease-spring',
         glow ? 'focus-glow' : 'focus-within:[border-color:var(--glass-border-strong)]',
         sizeVariant === 'xl'
           ? 'h-15 rounded-full px-6'
@@ -147,17 +147,23 @@ export function Input({
         className,
       )}
     >
-      {leading ? <span className="text-faint shrink-0">{leading}</span> : null}
+      {glow ? (
+        <span className="beam-glow-container pointer-events-none absolute -inset-px rounded-[inherit]" aria-hidden="true">
+          <span className="beam-glow-light beam-glow-light-1" />
+          <span className="beam-glow-light beam-glow-light-2" />
+        </span>
+      ) : null}
+      {leading ? <span className="text-faint relative z-1 shrink-0">{leading}</span> : null}
       <input
         ref={ref}
         className={cx(
-          'min-w-0 flex-1 bg-transparent outline-none',
+          'relative z-1 min-w-0 flex-1 bg-transparent outline-none',
           'placeholder:[color:var(--text-tertiary)]',
           sizeVariant === 'xl' ? 'text-[16.5px]' : sizeVariant === 'lg' ? 'text-[15px]' : 'text-[13px]',
         )}
         {...rest}
       />
-      {trailing ? <span className="shrink-0">{trailing}</span> : null}
+      {trailing ? <span className="relative z-1 shrink-0">{trailing}</span> : null}
     </label>
   );
 }

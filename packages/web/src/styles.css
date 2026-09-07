@@ -449,13 +449,115 @@ select {
   transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+/* ------------------------------------------------------------------ *
+ * 流光边框动效 (Flowing Border Beam)
+ * 上下两条边框移动方向一左一右，中间镂空无任何光晕
+ * 跟随当前平台的主题强调色（网易红、QQ绿、酷我橙、酷狗蓝等）
+ * ------------------------------------------------------------------ */
+
+@keyframes border-beam-offset {
+  100% {
+    offset-distance: 100%;
+  }
+}
+
 .focus-glow {
-  transition: border-color 0.25s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.25s cubic-bezier(0.16, 1, 0.3, 1), transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: border-color 0.25s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.25s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .focus-glow:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 4px var(--accent-soft), 0 12px 32px -6px var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--glass-border));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
+/* 仅在 2px 边框内渲染流光，中间完全镂空剔除 */
+.beam-glow-container {
+  padding: 2px;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  overflow: hidden;
+  z-index: 0;
+}
+
+.focus-glow:focus-within .beam-glow-container {
+  opacity: 1;
+}
+
+/*
+ * 流光条尺寸：高度 16px，严格小于胶囊高度（52px~60px），不触碰对侧边框
+ * 贴合 rounded-full 轨迹，上下两条边框呈现「一左一右」相反流动
+ */
+.beam-glow-light {
+  position: absolute;
+  width: 220px;
+  height: 16px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--accent) 35%, transparent) 20%,
+    var(--accent) 65%,
+    #ffffff 90%,
+    transparent 100%
+  );
+  offset-path: rect(0 auto auto 0 round 9999px);
+  offset-anchor: 50% 50%;
+  offset-rotate: auto;
+  animation: border-beam-offset 3s linear infinite;
+  filter: drop-shadow(0 0 4px var(--accent));
+}
+
+/* 第一条流光（上边框向右流动） */
+.beam-glow-light-1 {
+  animation-delay: 0s;
+}
+
+/* 第二条流光（下边框向左流动，相位差 50%） */
+.beam-glow-light-2 {
+  animation-delay: -1.5s;
+}
+
+/* 不支持 offset-path 时的上下双向滑动降级 */
+@supports not (offset-path: rect(0 auto auto 0 round 9999px)) {
+  @keyframes slide-right {
+    0% {
+      transform: translateX(-100%);
+    }
+    100% {
+      transform: translateX(350%);
+    }
+  }
+
+  @keyframes slide-left {
+    0% {
+      transform: translateX(100%);
+    }
+    100% {
+      transform: translateX(-350%);
+    }
+  }
+
+  .beam-glow-light {
+    offset-path: none;
+    height: 2px;
+    width: 35%;
+  }
+
+  .beam-glow-light-1 {
+    top: 0;
+    left: 0;
+    animation: slide-right 2.5s linear infinite;
+  }
+
+  .beam-glow-light-2 {
+    bottom: 0;
+    right: 0;
+    animation: slide-left 2.5s linear infinite;
+  }
 }
 
 .nav-pill-shadow {
