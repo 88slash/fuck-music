@@ -300,6 +300,26 @@ export async function resolveViaPlugins(
         : await runScriptPlugin(plugin, track, quality, signal);
 
       if (src) {
+        // 对插件返回的音频直链进行轻量可用性探活（防御404死链或失效接口）
+        const probe = await request(src.url, {
+          method: 'GET',
+          headers: { ...(src.headers ?? {}), range: 'bytes=0-100' },
+          retries: 0,
+          timeout: 3000,
+          signal,
+        }).catch(() => null);
+
+        if (probe && probe.status >= 400) {
+          logger.warn(`插件「${plugin.name}」返回的直链不可用 (HTTP ${probe.status})，跳过该插件`);
+          setPluginHealth(plugin.id, {
+            ok: false,
+            checkedAt: Date.now(),
+            latencyMs: Date.now() - t0,
+            message: `音频直链返回 HTTP ${probe.status}`,
+          });
+          continue;
+        }
+
         setPluginHealth(plugin.id, { ok: true, checkedAt: Date.now(), latencyMs: Date.now() - t0 });
         return src;
       }
