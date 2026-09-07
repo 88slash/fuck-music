@@ -16,6 +16,7 @@
     "dev:web": "npm run dev -w @fm/web",
     "build": "npm run build -w @fm/shared && npm run build -w @fm/server && npm run build -w @fm/web",
     "typecheck": "npm run typecheck -w @fm/shared && npm run typecheck -w @fm/server && npm run typecheck -w @fm/web",
+    "deploy": "bash scripts/deploy.sh",
     "start": "node packages/server/dist/index.js"
   },
   "devDependencies": {
