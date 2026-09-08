@@ -45,7 +45,7 @@ export function useApp(): AppContextValue {
   return ctx;
 }
 
-const DEFAULT_ACCENT = '#7c8cff';
+const DEFAULT_ACCENT = PLATFORMS.netease.color;
 
 export function AppProvider({ children }: { children: ReactNode }): React.ReactElement {
   const [platforms, setPlatforms] = useState<PlatformMeta[]>([]);

@@ -21,9 +21,10 @@ FROM node:22-bookworm-slim AS runner
 
 WORKDIR /app
 
-# 使用国内源安装系统 ffmpeg
+# 使用国内源安装系统 ffmpeg 与 yt-dlp
 RUN sed -i 's/deb.debian.org/mirrors.tencentyun.com/g' /etc/apt/sources.list.d/debian.sources 2>/dev/null || sed -i 's/deb.debian.org/mirrors.cloud.tencent.com/g' /etc/apt/sources.list 2>/dev/null || true
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg python3 python3-pip && rm -rf /var/lib/apt/lists/*
+RUN pip install -i https://mirrors.cloud.tencent.com/pypi/simple --no-cache-dir --break-system-packages yt-dlp
 
 ENV NODE_ENV=production
 ENV FM_HOST=0.0.0.0

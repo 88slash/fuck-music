@@ -133,9 +133,9 @@
   --text-secondary: #a4a4ae;
   --text-tertiary: #6e6e78;
 
-  /* 强调色由当前平台决定，JS 会改写它 */
-  --accent: #7c8cff;
-  --accent-soft: rgb(124 140 255 / 0.16);
+  /* 强调色由当前平台决定，JS 会改写它，默认网易红 */
+  --accent: #e60026;
+  --accent-soft: rgb(230 0 38 / 0.16);
 
   --ok: #4ade80;
   --warn: #fbbf24;
