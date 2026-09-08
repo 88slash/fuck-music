@@ -26,11 +26,8 @@ import { TaskPanel } from './views/TaskDock.tsx';
 import { PlayerBar } from './ui/PlayerBar.tsx';
 import { usePlayer } from './lib/player-context.tsx';
 import { BrandLogo } from './ui/BrandLogo.tsx';
-import {
-  ensureDownloadDirOrPrompt,
-  downloadTrackToClient,
-  downloadTracksToClient,
-} from './lib/dir-handle.ts';
+import { ensureDownloadDirOrPrompt } from './lib/dir-handle.ts';
+import { clientTaskManager } from './lib/tasks.ts';
 
 /**
  * 应用外壳。
@@ -172,17 +169,12 @@ export function App(): React.ReactElement {
           return;
         }
 
-        toast.ok('开始下载', track.title);
-        try {
-          const res = await downloadTrackToClient(track, settings?.preferredQuality, dirRes.handle);
-          if (res.ok) {
-            toast.ok('下载完成', `已保存：${res.filename}`);
-          } else {
-            toast.error('下载失败', res.error);
-          }
-        } catch (err: any) {
-          toast.error('下载失败', err?.message || '未知错误');
-        }
+        setDockOpen(true);
+        toast.ok('开始下载', `${track.title}，可在任务面板查看进度`);
+        void clientTaskManager.startDownloadTasks([track], {
+          quality: settings?.preferredQuality,
+          dirHandle: dirRes.handle,
+        });
         return;
       }
       setPendingDownload({ tracks, ...(name ? { name } : {}), ...(playlistName ? { playlistName } : {}) });
@@ -470,26 +462,15 @@ function BatchDownloadDialog({
 
     setBusy(true);
     onClose();
+    onStarted();
 
-    toast.ok(`开始下载 ${request.tracks.length} 首歌曲`, '正在逐首下载并保存到本地电脑...');
+    toast.ok(`已加入下载任务 (${request.tracks.length} 首)`, '正在下载并保存到本地电脑，可在任务面板查看进度');
 
-    void downloadTracksToClient(request.tracks, {
-      quality,
-      playlistName: request.playlistName,
-      dirHandle: dirRes.handle,
-      onProgress: (done, total, cur) => {
-        toast.ok(`正在下载 (${done}/${total})`, cur.title);
-      },
-    })
-      .then((summary) => {
-        if (summary.failedCount === 0) {
-          toast.ok('下载完成', `共 ${summary.successCount} 首歌曲已保存到电脑`);
-        } else {
-          toast.warn('下载完成（部分失败）', `成功 ${summary.successCount} 首，失败 ${summary.failedCount} 首`);
-        }
-      })
-      .catch((err) => {
-        toast.error('批量下载异常', err?.message);
+    void clientTaskManager
+      .startDownloadTasks(request.tracks, {
+        quality,
+        playlistName: request.playlistName,
+        dirHandle: dirRes.handle,
       })
       .finally(() => {
         setBusy(false);

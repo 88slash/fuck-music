@@ -1,12 +1,298 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Batch, TaskEvent, TaskItem } from '@fm/shared';
+import type { Batch, Quality, TaskEvent, TaskItem, Track } from '@fm/shared';
+import { downloadTrackToClient } from './dir-handle.ts';
 
 /**
- * 任务状态订阅。
+ * 任务状态订阅与客户端任务管理。
  *
- * 走 SSE 而不是轮询：下载进度一秒要更新好几次，轮询要么太慢要么太费。
- * 服务端在连上时先推一份全量快照，所以刷新页面不会丢状态。
+ * 1. 服务端任务走 SSE 同步快照与事件。
+ * 2. 客户端直接下载到本地的任务（File System Access API）由 clientTaskManager 管理。
+ * 3. useTaskStream 聚合两端任务，向整个 UI 提供统一的任务进度与列表视图。
  */
+
+interface ClientTaskContext {
+  task: TaskItem;
+  options: {
+    quality?: Quality;
+    playlistName?: string;
+    dirHandle?: FileSystemDirectoryHandle | null;
+  };
+  abortController?: AbortController;
+}
+
+class ClientTaskManager {
+  private tasks = new Map<string, TaskItem>();
+  private batches = new Map<string, Batch>();
+  private contexts = new Map<string, ClientTaskContext>();
+  private listeners = new Set<() => void>();
+  private queueRunning = false;
+
+  getTasksMap(): Map<string, TaskItem> {
+    return this.tasks;
+  }
+
+  getBatchesMap(): Map<string, Batch> {
+    return this.batches;
+  }
+
+  subscribe(fn: () => void): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  private notify(): void {
+    for (const fn of this.listeners) {
+      fn();
+    }
+  }
+
+  /**
+   * 启动批量/单首下载任务
+   */
+  async startDownloadTasks(
+    tracks: Track[],
+    options: {
+      quality?: Quality;
+      playlistName?: string;
+      dirHandle?: FileSystemDirectoryHandle | null;
+    } = {},
+  ): Promise<string> {
+    if (tracks.length === 0) return '';
+
+    const batchId = `client-batch-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const now = Date.now();
+
+    const batch: Batch = {
+      id: batchId,
+      kind: 'download',
+      name: options.playlistName
+        ? `下载「${options.playlistName}」`
+        : tracks.length === 1
+          ? `下载《${tracks[0]!.title}》`
+          : `批量下载 ${tracks.length} 首`,
+      createdAt: now,
+      total: tracks.length,
+      done: 0,
+      failed: 0,
+      skipped: 0,
+    };
+    this.batches.set(batchId, batch);
+
+    tracks.forEach((track, idx) => {
+      const taskId = `client-task-${now}-${idx}-${Math.random().toString(36).slice(2, 7)}`;
+      const artistStr = (track.artists || []).join('、') || '群星';
+      const taskItem: TaskItem = {
+        id: taskId,
+        batchId,
+        kind: 'download',
+        status: 'queued',
+        label: `${artistStr} - ${track.title}`,
+        progress: 0,
+        createdAt: now + idx,
+        track,
+      };
+
+      this.tasks.set(taskId, taskItem);
+      this.contexts.set(taskId, { task: taskItem, options });
+    });
+
+    this.notify();
+    void this.processQueue();
+    return batchId;
+  }
+
+  private async processQueue(): Promise<void> {
+    if (this.queueRunning) return;
+    this.queueRunning = true;
+
+    try {
+      while (true) {
+        // 寻找下一个排队中的任务
+        const nextId = Array.from(this.tasks.keys()).find((id) => {
+          const t = this.tasks.get(id);
+          return t && t.status === 'queued';
+        });
+
+        if (!nextId) break;
+
+        const task = this.tasks.get(nextId)!;
+        const ctx = this.contexts.get(nextId);
+        if (!ctx || !task.track) {
+          task.status = 'failed';
+          task.error = '任务上下文丢失';
+          this.notify();
+          continue;
+        }
+
+        // 状态转为解析音源
+        task.status = 'resolving';
+        task.startedAt = Date.now();
+        task.message = '正在解析音源...';
+        this.notify();
+
+        const abortCtrl = new AbortController();
+        ctx.abortController = abortCtrl;
+
+        try {
+          const res = await downloadTrackToClient(
+            task.track,
+            ctx.options.quality,
+            ctx.options.dirHandle,
+            {
+              signal: abortCtrl.signal,
+              onProgress: (progress, receivedBytes, totalBytes, speedBps) => {
+                task.status = 'running';
+                task.progress = progress;
+                task.receivedBytes = receivedBytes;
+                task.totalBytes = totalBytes;
+                task.speedBps = speedBps;
+                task.message = '正在下载保存到本地...';
+                this.notify();
+              },
+            },
+          );
+
+          if (abortCtrl.signal.aborted) {
+            task.status = 'canceled';
+            task.message = '已取消';
+            task.speedBps = 0;
+            this.updateBatchCount(task.batchId, 'skipped');
+          } else if (res.ok) {
+            task.status = 'done';
+            task.progress = 100;
+            task.finishedAt = Date.now();
+            task.outputPath = res.filename;
+            task.message = '已保存到电脑本地';
+            task.speedBps = 0;
+            this.updateBatchCount(task.batchId, 'done');
+          } else {
+            task.status = 'failed';
+            task.finishedAt = Date.now();
+            task.error = res.error || '下载失败';
+            task.message = '音源不可用或下载异常';
+            task.speedBps = 0;
+            this.updateBatchCount(task.batchId, 'failed');
+          }
+        } catch (err: any) {
+          if (abortCtrl.signal.aborted || err?.message === '已取消下载') {
+            task.status = 'canceled';
+            task.message = '已取消';
+            task.speedBps = 0;
+            this.updateBatchCount(task.batchId, 'skipped');
+          } else {
+            task.status = 'failed';
+            task.finishedAt = Date.now();
+            task.error = err?.message || '下载异常';
+            task.speedBps = 0;
+            this.updateBatchCount(task.batchId, 'failed');
+          }
+        } finally {
+          ctx.abortController = undefined;
+          this.notify();
+        }
+      }
+    } finally {
+      this.queueRunning = false;
+    }
+  }
+
+  private updateBatchCount(batchId?: string, field?: 'done' | 'failed' | 'skipped'): void {
+    if (!batchId || !field) return;
+    const batch = this.batches.get(batchId);
+    if (batch) {
+      batch[field] = (batch[field] || 0) + 1;
+    }
+  }
+
+  cancelTask(id: string): void {
+    const task = this.tasks.get(id);
+    if (!task) return;
+
+    if (task.status === 'queued') {
+      task.status = 'canceled';
+      task.message = '已取消';
+      this.updateBatchCount(task.batchId, 'skipped');
+      this.notify();
+    } else if (task.status === 'running' || task.status === 'resolving') {
+      const ctx = this.contexts.get(id);
+      ctx?.abortController?.abort();
+      task.status = 'canceled';
+      task.message = '已取消';
+      task.speedBps = 0;
+      this.updateBatchCount(task.batchId, 'skipped');
+      this.notify();
+    }
+  }
+
+  cancelAll(): void {
+    for (const [id, task] of this.tasks.entries()) {
+      if (task.status === 'queued') {
+        task.status = 'canceled';
+        task.message = '已取消';
+        this.updateBatchCount(task.batchId, 'skipped');
+      } else if (task.status === 'running' || task.status === 'resolving') {
+        const ctx = this.contexts.get(id);
+        ctx?.abortController?.abort();
+        task.status = 'canceled';
+        task.message = '已取消';
+        task.speedBps = 0;
+        this.updateBatchCount(task.batchId, 'skipped');
+      }
+    }
+    this.notify();
+  }
+
+  clearFinished(): void {
+    for (const [id, task] of this.tasks.entries()) {
+      if (
+        task.status === 'done' ||
+        task.status === 'failed' ||
+        task.status === 'canceled' ||
+        task.status === 'skipped'
+      ) {
+        this.tasks.delete(id);
+        this.contexts.delete(id);
+      }
+    }
+
+    for (const [bId, b] of this.batches.entries()) {
+      if (b.done + b.failed + b.skipped >= b.total) {
+        this.batches.delete(bId);
+      }
+    }
+    this.notify();
+  }
+
+  retryTask(id: string): void {
+    const task = this.tasks.get(id);
+    if (!task) return;
+    task.status = 'queued';
+    task.progress = 0;
+    task.error = undefined;
+    task.message = undefined;
+    this.notify();
+    void this.processQueue();
+  }
+
+  retryFailed(): void {
+    let hasFailed = false;
+    for (const task of this.tasks.values()) {
+      if (task.status === 'failed') {
+        task.status = 'queued';
+        task.progress = 0;
+        task.error = undefined;
+        task.message = undefined;
+        hasFailed = true;
+      }
+    }
+    if (hasFailed) {
+      this.notify();
+      void this.processQueue();
+    }
+  }
+}
+
+export const clientTaskManager = new ClientTaskManager();
 
 export interface TaskState {
   tasks: TaskItem[];
@@ -18,11 +304,20 @@ export interface TaskState {
 const MAX_LOGS = 200;
 
 export function useTaskStream(): TaskState {
-  const [tasks, setTasks] = useState<Map<string, TaskItem>>(new Map());
-  const [batches, setBatches] = useState<Map<string, Batch>>(new Map());
+  const [serverTasks, setServerTasks] = useState<Map<string, TaskItem>>(new Map());
+  const [serverBatches, setServerBatches] = useState<Map<string, Batch>>(new Map());
+  const [clientTasks, setClientTasks] = useState<Map<string, TaskItem>>(() => new Map(clientTaskManager.getTasksMap()));
+  const [clientBatches, setClientBatches] = useState<Map<string, Batch>>(() => new Map(clientTaskManager.getBatchesMap()));
   const [logs, setLogs] = useState<TaskState['logs']>([]);
   const [connected, setConnected] = useState(false);
   const retryRef = useRef(0);
+
+  useEffect(() => {
+    return clientTaskManager.subscribe(() => {
+      setClientTasks(new Map(clientTaskManager.getTasksMap()));
+      setClientBatches(new Map(clientTaskManager.getBatchesMap()));
+    });
+  }, []);
 
   useEffect(() => {
     let source: EventSource | null = null;
@@ -48,18 +343,18 @@ export function useTaskStream(): TaskState {
 
         switch (event.type) {
           case 'snapshot':
-            setTasks(new Map(event.tasks.map((t) => [t.id, t])));
-            setBatches(new Map(event.batches.map((b) => [b.id, b])));
+            setServerTasks(new Map(event.tasks.map((t) => [t.id, t])));
+            setServerBatches(new Map(event.batches.map((b) => [b.id, b])));
             break;
           case 'task-update':
-            setTasks((prev) => {
+            setServerTasks((prev) => {
               const next = new Map(prev);
               next.set(event.task.id, event.task);
               return next;
             });
             break;
           case 'batch-update':
-            setBatches((prev) => {
+            setServerBatches((prev) => {
               const next = new Map(prev);
               next.set(event.batch.id, event.batch);
               return next;
@@ -90,15 +385,16 @@ export function useTaskStream(): TaskState {
     };
   }, []);
 
-  // 任务按创建时间正序，批次按时间倒序（最新的批次在最上面）
-  const taskList = useMemo(
-    () => [...tasks.values()].sort((a, b) => a.createdAt - b.createdAt),
-    [tasks],
-  );
-  const batchList = useMemo(
-    () => [...batches.values()].sort((a, b) => b.createdAt - a.createdAt),
-    [batches],
-  );
+  // 聚合服务端和客户端任务，按创建时间正序，批次按时间倒序
+  const taskList = useMemo(() => {
+    const combined = [...serverTasks.values(), ...clientTasks.values()];
+    return combined.sort((a, b) => a.createdAt - b.createdAt);
+  }, [serverTasks, clientTasks]);
+
+  const batchList = useMemo(() => {
+    const combined = [...serverBatches.values(), ...clientBatches.values()];
+    return combined.sort((a, b) => b.createdAt - a.createdAt);
+  }, [serverBatches, clientBatches]);
 
   return { tasks: taskList, batches: batchList, logs, connected };
 }

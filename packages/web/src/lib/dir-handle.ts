@@ -161,10 +161,17 @@ export async function downloadTrackToClient(
   track: Track,
   quality?: Quality,
   prepickedDir?: FileSystemDirectoryHandle | null,
+  options?: {
+    onProgress?: (progress: number, receivedBytes: number, totalBytes: number, speedBps: number) => void;
+    signal?: AbortSignal;
+  },
 ): Promise<{ ok: boolean; filename: string; error?: string }> {
   try {
     // 1. 请求服务端解析真实音频与流地址
     const res = await api.resolveTrack(track, quality);
+    if (!res || !res.streamUrl) {
+      return { ok: false, filename: track.title, error: '未能解析到可用的音频流' };
+    }
     const ext = res.source?.format || 'mp3';
     const artistStr = (track.artists || []).join('、') || '群星';
     const filename = sanitizeFileName(`${artistStr} - ${track.title}.${ext}`);
@@ -173,35 +180,105 @@ export async function downloadTrackToClient(
     // 2. 检查本地文件夹读写句柄
     const dirHandle = prepickedDir ?? (await getStoredDownloadDirHandle());
 
+    const fetchRes = await fetch(streamUrl, { signal: options?.signal });
+    if (!fetchRes.ok || !fetchRes.body) {
+      throw new Error(`获取音频流失败 (HTTP ${fetchRes.status})`);
+    }
+
+    const contentLength = fetchRes.headers.get('content-length');
+    const totalBytes = contentLength ? parseInt(contentLength, 10) : 0;
+    const reader = fetchRes.body.getReader();
+    let receivedBytes = 0;
+    let lastTime = Date.now();
+    let lastReceived = 0;
+    let speedBps = 0;
+
     if (dirHandle) {
       try {
         const fileHandle = await dirHandle.getFileHandle(filename, { create: true });
         const writable = await fileHandle.createWritable();
-        const fetchRes = await fetch(streamUrl);
-        if (!fetchRes.ok || !fetchRes.body) {
-          throw new Error(`获取音频流失败 (HTTP ${fetchRes.status})`);
+        try {
+          while (true) {
+            if (options?.signal?.aborted) {
+              await reader.cancel();
+              await writable.abort();
+              throw new Error('已取消下载');
+            }
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value) {
+              receivedBytes += value.byteLength;
+              await writable.write(value);
+              const now = Date.now();
+              if (now - lastTime >= 300) {
+                speedBps = Math.round(((receivedBytes - lastReceived) * 1000) / Math.max(1, now - lastTime));
+                lastTime = now;
+                lastReceived = receivedBytes;
+                const progress = totalBytes > 0 ? Math.min(99, Math.round((receivedBytes / totalBytes) * 100)) : 50;
+                options?.onProgress?.(progress, receivedBytes, totalBytes, speedBps);
+              }
+            }
+          }
+          await writable.close();
+          options?.onProgress?.(100, receivedBytes, totalBytes || receivedBytes, 0);
+          return { ok: true, filename };
+        } catch (err: any) {
+          try {
+            await writable.abort();
+          } catch {}
+          if (options?.signal?.aborted || err?.message === '已取消下载') {
+            return { ok: false, filename, error: '已取消下载' };
+          }
+          throw err;
         }
-        await fetchRes.body.pipeTo(writable);
-        return { ok: true, filename };
       } catch (err: any) {
-        if (err?.name === 'AbortError') {
-          return { ok: false, filename, error: '用户取消写入' };
+        if (err?.name === 'AbortError' || options?.signal?.aborted) {
+          return { ok: false, filename, error: '已取消下载' };
         }
         // 若写入文件夹异常，尝试降级到浏览器原生触发
         console.warn('本地文件夹写入异常，降级为浏览器下载', err);
       }
     }
 
-    // 3. 降级方式：触发浏览器原生下载（保存至本地默认下载目录）
+    // 3. 降级方式：如果 dirHandle 无法写入或不存在，流式收集 chunks 转为 Blob 原生下载
+    const chunks: Uint8Array[] = [];
+    while (true) {
+      if (options?.signal?.aborted) {
+        await reader.cancel();
+        return { ok: false, filename, error: '已取消下载' };
+      }
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        chunks.push(value);
+        receivedBytes += value.byteLength;
+        const now = Date.now();
+        if (now - lastTime >= 300) {
+          speedBps = Math.round(((receivedBytes - lastReceived) * 1000) / Math.max(1, now - lastTime));
+          lastTime = now;
+          lastReceived = receivedBytes;
+          const progress = totalBytes > 0 ? Math.min(99, Math.round((receivedBytes / totalBytes) * 100)) : 50;
+          options?.onProgress?.(progress, receivedBytes, totalBytes, speedBps);
+        }
+      }
+    }
+
+    const blob = new Blob(chunks, { type: 'audio/mpeg' });
+    const blobUrl = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    a.href = streamUrl;
+    a.href = blobUrl;
     a.download = filename;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 15000);
+    options?.onProgress?.(100, receivedBytes, totalBytes || receivedBytes, 0);
 
     return { ok: true, filename };
   } catch (err: any) {
+    if (options?.signal?.aborted || err?.name === 'AbortError' || err?.message === '已取消下载') {
+      return { ok: false, filename: track.title, error: '已取消下载' };
+    }
     return {
       ok: false,
       filename: track.title,

@@ -34,7 +34,8 @@ import {
 import { SelectionBar, TrackList } from '../ui/TrackList.tsx';
 import { InspectDialog } from './InspectDialog.tsx';
 import { usePlayer } from '../lib/player-context.tsx';
-import { ensureDownloadDirOrPrompt, downloadTracksToClient } from '../lib/dir-handle.ts';
+import { ensureDownloadDirOrPrompt } from '../lib/dir-handle.ts';
+import { clientTaskManager } from '../lib/tasks.ts';
 import { exportLocalPlaylist } from '../lib/local-library.ts';
 
 /**
@@ -654,6 +655,7 @@ function DownloadDialog({
 
     setBusy(true);
     onClose();
+    onStarted();
 
     const tracksToDownload = selectedKeys
       ? playlist.tracks.filter((t) => selectedKeys.includes(trackKey(t)) || selectedKeys.includes(t.id))
@@ -661,25 +663,13 @@ function DownloadDialog({
         ? playlist.tracks.filter((t) => !t.unavailable)
         : playlist.tracks;
 
-    toast.ok(`开始下载 ${tracksToDownload.length} 首歌曲`, '正在逐首下载并保存到本地电脑...');
+    toast.ok(`已加入下载任务 (${tracksToDownload.length} 首)`, '正在下载并保存到本地电脑，可在任务面板查看进度');
 
-    void downloadTracksToClient(tracksToDownload, {
-      quality,
-      playlistName: playlist.name,
-      dirHandle: dirRes.handle,
-      onProgress: (done, total, cur) => {
-        toast.ok(`正在下载 (${done}/${total})`, cur.title);
-      },
-    })
-      .then((summary) => {
-        if (summary.failedCount === 0) {
-          toast.ok('下载完成', `共 ${summary.successCount} 首歌曲已保存到电脑`);
-        } else {
-          toast.warn('下载完成（部分失败）', `成功 ${summary.successCount} 首，失败 ${summary.failedCount} 首`);
-        }
-      })
-      .catch((err) => {
-        toast.error('批量下载异常', err?.message);
+    void clientTaskManager
+      .startDownloadTasks(tracksToDownload, {
+        quality,
+        playlistName: playlist.name,
+        dirHandle: dirRes.handle,
       })
       .finally(() => {
         setBusy(false);

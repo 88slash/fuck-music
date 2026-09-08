@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import type { TaskItem } from '@fm/shared';
 import { formatBytes, formatSpeed } from '@fm/shared';
 import { api, ApiError } from '../lib/api.ts';
-import { STATUS_COLOR, STATUS_LABEL, summarize, type TaskState } from '../lib/tasks.ts';
+import { STATUS_COLOR, STATUS_LABEL, summarize, clientTaskManager, type TaskState } from '../lib/tasks.ts';
 import { Button, Chip, Dot, IconButton, Progress, Tag, useToast, cx } from '../ui/base.tsx';
 import { IconChevronDown, IconClose, IconDownload, IconPlay, IconRefresh, IconTrash } from '../ui/icons.tsx';
 import { usePlayer } from '../lib/player-context.tsx';
@@ -149,7 +149,12 @@ export function TaskPanel({
             <Button
               size="sm"
               icon={<IconRefresh size={12} />}
-              onClick={() => void act(() => api.retryFailed(), '失败的任务已重新入队')}
+              onClick={() =>
+                void act(async () => {
+                  clientTaskManager.retryFailed();
+                  await api.retryFailed().catch(() => {});
+                }, '失败的任务已重新入队')
+              }
             >
               重试失败 {all.failed}
             </Button>
@@ -158,7 +163,12 @@ export function TaskPanel({
             <Button
               size="sm"
               variant="danger"
-              onClick={() => void act(() => api.cancelAll(), '已取消全部进行中的任务')}
+              onClick={() =>
+                void act(async () => {
+                  clientTaskManager.cancelAll();
+                  await api.cancelAll().catch(() => {});
+                }, '已取消全部进行中的任务')
+              }
             >
               全部取消
             </Button>
@@ -167,7 +177,12 @@ export function TaskPanel({
             size="sm"
             variant="ghost"
             icon={<IconTrash size={12} />}
-            onClick={() => void act(() => api.clearFinished(), '已清空完成记录')}
+            onClick={() =>
+              void act(async () => {
+                clientTaskManager.clearFinished();
+                await api.clearFinished().catch(() => {});
+              }, '已清空完成记录')
+            }
           >
             清空记录
           </Button>
@@ -246,9 +261,10 @@ export { TaskPanel as TaskDock };
 
 function TaskRow({ task }: { task: TaskItem }): React.ReactElement {
   const toast = useToast();
-  const { playLocalFile } = usePlayer();
+  const { playLocalFile, play } = usePlayer();
   const active = task.status === 'running' || task.status === 'resolving';
   const cancellable = active || task.status === 'queued';
+  const isClient = task.id.startsWith('client-');
 
   return (
     <div className="glass-row group flex items-center gap-3 rounded-[10px] px-2.5 py-2">
@@ -295,11 +311,11 @@ function TaskRow({ task }: { task: TaskItem }): React.ReactElement {
         {task.outputPath && (task.status === 'done' || task.status === 'skipped') ? (
           <button
             type="button"
-            title="点击复制完整路径"
+            title={isClient ? '已保存到本地文件夹（点击复制文件名）' : '点击复制完整路径'}
             onClick={() => {
               void navigator.clipboard
                 .writeText(task.outputPath!)
-                .then(() => toast.ok('路径已复制'))
+                .then(() => toast.ok(isClient ? '文件名已复制' : '路径已复制'))
                 .catch(() => toast.error('复制失败'));
             }}
             className="text-faint truncate-1 mt-0.5 block max-w-full text-left font-mono text-[10.5px] opacity-0 transition-opacity group-hover:opacity-100"
@@ -315,35 +331,55 @@ function TaskRow({ task }: { task: TaskItem }): React.ReactElement {
 
       {task.outputPath && (task.status === 'done' || task.status === 'skipped') ? (
         <>
-          <IconButton
-            size="sm"
-            label="下载保存到当前电脑"
-            className="opacity-0 transition-opacity group-hover:opacity-100 text-[var(--ok)]"
-            onClick={() => {
-              const url = `/api/player/file?path=${encodeURIComponent(task.outputPath!)}&download=1`;
-              const a = document.createElement('a');
-              a.href = url;
-              a.download = task.label;
-              document.body.appendChild(a);
-              a.click();
-              document.body.removeChild(a);
-              toast.ok('正在下载到电脑', task.label);
-            }}
-          >
-            <IconDownload size={13} />
-          </IconButton>
+          {!isClient ? (
+            <IconButton
+              size="sm"
+              label="下载保存到当前电脑"
+              className="opacity-0 transition-opacity group-hover:opacity-100 text-[var(--ok)]"
+              onClick={() => {
+                const url = `/api/player/file?path=${encodeURIComponent(task.outputPath!)}&download=1`;
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = task.label;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                toast.ok('正在下载到电脑', task.label);
+              }}
+            >
+              <IconDownload size={13} />
+            </IconButton>
+          ) : null}
 
           <IconButton
             size="sm"
             label="直接试听播放"
             className="opacity-0 transition-opacity group-hover:opacity-100 text-[var(--accent)]"
             onClick={() => {
-              void playLocalFile(task.label, [], task.outputPath!);
+              if (task.track) {
+                play(task.track);
+              } else if (task.outputPath) {
+                void playLocalFile(task.label, [], task.outputPath);
+              }
             }}
           >
             <IconPlay size={13} />
           </IconButton>
         </>
+      ) : null}
+
+      {task.status === 'failed' && isClient ? (
+        <IconButton
+          size="sm"
+          label="重试这个任务"
+          className="opacity-0 transition-opacity group-hover:opacity-100 text-[var(--accent)]"
+          onClick={() => {
+            clientTaskManager.retryTask(task.id);
+            toast.ok('已重新加入下载队列', task.label);
+          }}
+        >
+          <IconRefresh size={13} />
+        </IconButton>
       ) : null}
 
       {cancellable ? (
@@ -352,7 +388,12 @@ function TaskRow({ task }: { task: TaskItem }): React.ReactElement {
           label="取消这个任务"
           className="opacity-0 transition-opacity group-hover:opacity-100"
           onClick={() => {
-            void api.cancelTask(task.id).catch(() => {});
+            if (isClient) {
+              clientTaskManager.cancelTask(task.id);
+              toast.ok('已取消任务', task.label);
+            } else {
+              void api.cancelTask(task.id).catch(() => {});
+            }
           }}
         >
           <IconClose size={13} />
