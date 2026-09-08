@@ -125,13 +125,10 @@ export function AppProvider({ children }: { children: ReactNode }): React.ReactE
       // 1. 用户自定义配置存入当前浏览器的 localStorage
       saveLocalCustomSettings(patch);
 
-      // 2. 仅服务端的底层配置（如 cookies, credentials, proxy）才同步发往服务器
-      const serverPatch: Partial<AppSettings> = {};
-      if (patch.cookies) serverPatch.cookies = patch.cookies;
-      if (patch.credentials) serverPatch.credentials = patch.credentials;
-      if (patch.proxy !== undefined) serverPatch.proxy = patch.proxy;
-      if (patch.ffmpegPath !== undefined) serverPatch.ffmpegPath = patch.ffmpegPath;
-      if (patch.ytDlpPath !== undefined) serverPatch.ytDlpPath = patch.ytDlpPath;
+      // 2. 将影响服务端音源解析、匹配与下载的配置同步提交给服务端 API
+      const serverPatch: Partial<AppSettings> = { ...patch };
+      // 排除纯前端专属配置（本地下载目录句柄名称由本地管理）
+      delete serverPatch.downloadDir;
 
       if (Object.keys(serverPatch).length > 0) {
         await api.patchSettings(serverPatch).catch((e) => console.warn('同步服务端配置失败', e));

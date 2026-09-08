@@ -14,8 +14,10 @@ import { resolveAudio, resolveWithDowngrade } from '../features/resolve.js';
 import { guessExtension, DESKTOP_UA } from '../core/http.js';
 import { log } from '../core/logger.js';
 import { writeTags } from '../download/tagger.js';
-import { downloadFile } from '../download/downloader.js';
+import { downloadFile, downloadBuffer } from '../download/downloader.js';
 import { fetchExtras } from '../download/service.js';
+import { getProfile } from '../audio/profiles.js';
+import { convertFile } from '../audio/transcode.js';
 
 const logger = log.child('player');
 
@@ -276,14 +278,17 @@ export function registerPlayerRoutes(app: FastifyInstance): void {
   });
 
   /**
-   * 4. 客户端专用下载接口（带内嵌封面、歌词与元数据标签）：
-   * 自动解析音源、下载音频，并并发获取高清封面与歌词，通过 tagger 写入 ID3/元数据标签后流式传输
+   * 4. 客户端专用下载接口（带内嵌封面、歌词与元数据标签，支持自动转码）：
+   * 自动解析音源、下载音频，并发获取高清封面与歌词，写入 ID3/元数据标签（若有自动转码要求则先转码），流式传输
    */
   app.post('/api/player/download-file', async (req: FastifyRequest, reply: FastifyReply) => {
     const body = parse(
       z.object({
         track: trackSchema,
         quality: z.enum(QUALITY_ORDER as [Quality, ...Quality[]]).optional(),
+        autoConvertProfileId: z.string().nullable().optional(),
+        writeTags: z.boolean().optional(),
+        verifyIntegrity: z.boolean().optional(),
       }),
       req.body,
     );
@@ -300,6 +305,8 @@ export function registerPlayerRoutes(app: FastifyInstance): void {
 
     const ext = (source.format || 'mp3').toLowerCase().replace(/^\./, '');
     const tempFile = join(tmpdir(), `fm_dl_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${ext}`);
+    let finalFile = tempFile;
+    let finalExt = ext;
 
     try {
       const abortCtrl = new AbortController();
@@ -318,32 +325,61 @@ export function registerPlayerRoutes(app: FastifyInstance): void {
       ]);
 
       // 写入封面及 ID3/元数据标签
-      try {
-        await writeTags(tempFile, {
-          track: body.track as Track,
-          cover: extras.cover,
-          lyrics: extras.lyrics,
-          embedCover: true,
-        });
-      } catch (tagErr) {
-        logger.warn('写入标签/封面失败，降级返回原音频', tagErr);
+      if (body.writeTags !== false) {
+        try {
+          await writeTags(tempFile, {
+            track: body.track as Track,
+            cover: extras.cover,
+            lyrics: extras.lyrics,
+            embedCover: true,
+          });
+        } catch (tagErr) {
+          logger.warn('写入标签/封面失败，降级返回原音频', tagErr);
+        }
       }
 
-      const stat = statSync(tempFile);
-      const mimeType = getAudioMime(tempFile, ext);
+      // 如果需要自动转码
+      const convertProfileId = body.autoConvertProfileId ?? getSettings().autoConvertProfileId;
+      if (convertProfileId) {
+        try {
+          const profile = getProfile(convertProfileId);
+          const converted = await convertFile({
+            input: tempFile,
+            outDir: tmpdir(),
+            profile,
+            signal: abortCtrl.signal,
+          });
+          if (converted.output && existsSync(converted.output)) {
+            finalFile = converted.output;
+            finalExt = profile.format === 'aac' ? 'aac' : profile.format;
+          }
+        } catch (convErr) {
+          logger.warn('自动转码执行异常，降级返回原音频', convErr);
+        }
+      }
+
+      const stat = statSync(finalFile);
+      const mimeType = getAudioMime(finalFile, finalExt);
 
       reply.header('content-type', mimeType);
       reply.header('content-length', stat.size);
-      reply.header('x-audio-format', ext);
+      reply.header('x-audio-format', finalExt);
+      if (extras.lyrics) {
+        reply.header('x-audio-lyrics', encodeURIComponent(extras.lyrics));
+      }
+      if (coverUrl) {
+        reply.header('x-audio-cover-url', encodeURIComponent(coverUrl));
+      }
       reply.header('cache-control', 'no-store');
 
-      const stream = createReadStream(tempFile);
+      const stream = createReadStream(finalFile);
       let cleaned = false;
       const cleanup = (): void => {
         if (cleaned) return;
         cleaned = true;
         try {
           if (existsSync(tempFile)) unlinkSync(tempFile);
+          if (finalFile !== tempFile && existsSync(finalFile)) unlinkSync(finalFile);
         } catch {}
       };
 
@@ -356,8 +392,23 @@ export function registerPlayerRoutes(app: FastifyInstance): void {
     } catch (err: any) {
       try {
         if (existsSync(tempFile)) unlinkSync(tempFile);
+        if (finalFile !== tempFile && existsSync(finalFile)) unlinkSync(finalFile);
       } catch {}
       throw err;
     }
+  });
+
+  /**
+   * 5. 封面图片反代下载（避免图片源 CORS / 防盗链影响客户端保存独立封面）
+   */
+  app.get('/api/player/cover-proxy', async (req: FastifyRequest, reply: FastifyReply) => {
+    const q = parse(z.object({ url: z.string().url() }), req.query);
+    const buf = await downloadBuffer(q.url);
+    if (!buf) {
+      throw Errors.notFound('未能下载到封面图片');
+    }
+    reply.header('content-type', 'image/jpeg');
+    reply.header('cache-control', 'public, max-age=86400');
+    return reply.send(buf);
   });
 }

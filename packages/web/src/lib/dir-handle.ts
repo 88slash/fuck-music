@@ -192,6 +192,25 @@ export function computeFilename(
  * 2. 按照用户在设置中自定义的文件名模板命名；
  * 3. 若配置了本地文件夹句柄，直接写入该本地文件夹；否则触发浏览器原生下载流。
  */
+/** 辅助判断某个目录下是否存在指定文件 */
+async function fileExistsInDir(dir: FileSystemDirectoryHandle, filename: string): Promise<boolean> {
+  try {
+    await dir.getFileHandle(filename);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 将一首歌曲直接下载保存到用户的当前电脑上：
+ * 1. 优先调用服务端 /api/player/download-file，自动下载并内嵌高清封面图与 ID3 元数据标签，支持转码；
+ * 2. 按照用户在设置中自定义的文件名模板命名；
+ * 3. 支持 按歌单建子目录（groupByPlaylist）；
+ * 4. 支持 同名文件处理（onExisting: skip / overwrite / rename）；
+ * 5. 支持 额外保存 .lrc 歌词文件（saveLyrics）与额外保存封面图（saveCoverFile）；
+ * 6. 若配置了本地文件夹句柄，直接写入该本地文件夹；否则触发浏览器原生下载流。
+ */
 export async function downloadTrackToClient(
   track: Track,
   quality?: Quality,
@@ -202,22 +221,42 @@ export async function downloadTrackToClient(
     onProgress?: (progress: number, receivedBytes: number, totalBytes: number, speedBps: number) => void;
     signal?: AbortSignal;
   },
-): Promise<{ ok: boolean; filename: string; error?: string }> {
+): Promise<{ ok: boolean; filename: string; skipped?: boolean; error?: string }> {
   try {
+    const custom = getLocalCustomSettings();
+    const effectiveQuality = quality || custom.preferredQuality;
+    const autoConvertProfileId = custom.autoConvertProfileId || null;
+    const writeTags = custom.writeTags !== false;
+    const verifyIntegrity = custom.verifyIntegrity !== false;
+    const groupByPlaylist = !!custom.groupByPlaylist;
+    const onExisting = custom.onExisting || 'skip';
+    const saveLyrics = !!custom.saveLyrics;
+    const saveCoverFile = !!custom.saveCoverFile;
+
     let fetchRes: Response | null = null;
     let ext = 'mp3';
+    let lyricsHeader: string | null = null;
+    let coverUrlHeader: string | null = null;
 
-    // 1. 优先请求服务端带内嵌封面和 ID3 标签的专用下载流
+    // 1. 优先请求服务端带内嵌封面和 ID3 标签的专用下载流（带自动转码参数）
     try {
       const tagRes = await fetch('/api/player/download-file', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ track, quality }),
+        body: JSON.stringify({
+          track,
+          quality: effectiveQuality,
+          autoConvertProfileId,
+          writeTags,
+          verifyIntegrity,
+        }),
         signal: options?.signal,
       });
       if (tagRes.ok && tagRes.body) {
         fetchRes = tagRes;
         ext = tagRes.headers.get('x-audio-format') || 'mp3';
+        lyricsHeader = tagRes.headers.get('x-audio-lyrics');
+        coverUrlHeader = tagRes.headers.get('x-audio-cover-url');
       }
     } catch (err: any) {
       if (options?.signal?.aborted || err?.name === 'AbortError') {
@@ -226,9 +265,9 @@ export async function downloadTrackToClient(
       console.warn('下载带标签音频流异常，尝试降级为原始流', err);
     }
 
-    // 2. 降级方案：若带封面下载不可用，走原有的解析音源与流反代
+    // 2. 降级方案：若专用下载接口不可用，走原有的解析音源与流反代
     if (!fetchRes) {
-      const res = await api.resolveTrack(track, quality);
+      const res = await api.resolveTrack(track, effectiveQuality);
       if (!res || !res.streamUrl) {
         return { ok: false, filename: track.title, error: '未能解析到可用的音频流' };
       }
@@ -241,26 +280,65 @@ export async function downloadTrackToClient(
     }
 
     // 3. 计算符合用户设置格式的文件名
-    const filename = computeFilename(track, ext, {
+    const baseFilename = computeFilename(track, ext, {
       index: options?.index,
       playlistName: options?.playlistName,
-      quality,
+      quality: effectiveQuality,
     });
 
-    // 4. 检查本地文件夹读写句柄
-    const dirHandle = prepickedDir ?? (await getStoredDownloadDirHandle());
+    // 4. 检查本地文件夹读写句柄（若开启了 groupByPlaylist 且存在 playlistName，进入对应子文件夹）
+    const rootDirHandle = prepickedDir ?? (await getStoredDownloadDirHandle());
+    let targetDir: FileSystemDirectoryHandle | null = rootDirHandle;
+    if (rootDirHandle && groupByPlaylist && options?.playlistName) {
+      const cleanPlaylist = sanitizeFilename(options.playlistName.trim()) || '默认歌单';
+      try {
+        targetDir = await rootDirHandle.getDirectoryHandle(cleanPlaylist, { create: true });
+      } catch (err) {
+        console.warn('创建歌单子文件夹失败，保存在根目录', err);
+        targetDir = rootDirHandle;
+      }
+    }
+
+    let finalFilename = baseFilename;
+    let finalStem = baseFilename.replace(/\.[^/.]+$/, '');
+
+    // 5. 若配置了本地目录，检测同名文件已存在行为（skip / overwrite / rename）
+    if (targetDir) {
+      const exists = await fileExistsInDir(targetDir, baseFilename);
+      if (exists) {
+        if (onExisting === 'skip') {
+          // 用户配置跳过：取消流并直接返回跳过
+          if (fetchRes.body) {
+            try {
+              await fetchRes.body.cancel();
+            } catch {}
+          }
+          return { ok: true, filename: baseFilename, skipped: true };
+        } else if (onExisting === 'rename') {
+          // 用户配置加序号另存
+          let counter = 1;
+          const originalStem = finalStem;
+          while (await fileExistsInDir(targetDir, finalFilename)) {
+            finalStem = `${originalStem} (${counter})`;
+            finalFilename = `${finalStem}.${ext}`;
+            counter++;
+          }
+        }
+        // 若为 overwrite，直接使用原 finalFilename
+      }
+    }
 
     const contentLength = fetchRes.headers.get('content-length');
     const totalBytes = contentLength ? parseInt(contentLength, 10) : 0;
-    const reader = fetchRes.body.getReader();
+    const reader = fetchRes.body!.getReader();
     let receivedBytes = 0;
     let lastTime = Date.now();
     let lastReceived = 0;
     let speedBps = 0;
 
-    if (dirHandle) {
+    if (targetDir) {
       try {
-        const fileHandle = await dirHandle.getFileHandle(filename, { create: true });
+        const fileHandle = await targetDir.getFileHandle(finalFilename, { create: true });
         const writable = await fileHandle.createWritable();
         try {
           while (true) {
@@ -286,31 +364,66 @@ export async function downloadTrackToClient(
           }
           await writable.close();
           options?.onProgress?.(100, receivedBytes, totalBytes || receivedBytes, 0);
-          return { ok: true, filename };
+
+          // 5.1 额外保存 .lrc 歌词文件
+          if (saveLyrics && lyricsHeader) {
+            try {
+              const lrcText = decodeURIComponent(lyricsHeader);
+              if (lrcText.trim()) {
+                const lrcFile = await targetDir.getFileHandle(`${finalStem}.lrc`, { create: true });
+                const lrcWritable = await lrcFile.createWritable();
+                await lrcWritable.write(lrcText);
+                await lrcWritable.close();
+              }
+            } catch (lrcErr) {
+              console.warn('保存独立 .lrc 歌词文件失败', lrcErr);
+            }
+          }
+
+          // 5.2 额外保存封面图
+          if (saveCoverFile) {
+            const coverUrl = (coverUrlHeader ? decodeURIComponent(coverUrlHeader) : '') || track.cover;
+            if (coverUrl) {
+              try {
+                const coverRes = await fetch(`/api/player/cover-proxy?url=${encodeURIComponent(coverUrl)}`, {
+                  signal: options?.signal,
+                });
+                if (coverRes.ok && coverRes.body) {
+                  const coverFile = await targetDir.getFileHandle(`${finalStem}.jpg`, { create: true });
+                  const coverWritable = await coverFile.createWritable();
+                  await coverRes.body.pipeTo(coverWritable);
+                }
+              } catch (coverErr) {
+                console.warn('保存独立 .jpg 封面文件失败', coverErr);
+              }
+            }
+          }
+
+          return { ok: true, filename: finalFilename };
         } catch (err: any) {
           try {
             await writable.abort();
           } catch {}
           if (options?.signal?.aborted || err?.message === '已取消下载') {
-            return { ok: false, filename, error: '已取消下载' };
+            return { ok: false, filename: finalFilename, error: '已取消下载' };
           }
           throw err;
         }
       } catch (err: any) {
         if (err?.name === 'AbortError' || options?.signal?.aborted) {
-          return { ok: false, filename, error: '已取消下载' };
+          return { ok: false, filename: finalFilename, error: '已取消下载' };
         }
         // 若写入文件夹异常，尝试降级到浏览器原生触发
         console.warn('本地文件夹写入异常，降级为浏览器下载', err);
       }
     }
 
-    // 5. 降级方式：如果 dirHandle 无法写入或不存在，流式收集 chunks 转为 Blob 原生下载
+    // 6. 降级方式：如果 targetDir 无法写入或不存在，流式收集 chunks 转为 Blob 原生下载
     const chunks: Uint8Array[] = [];
     while (true) {
       if (options?.signal?.aborted) {
         await reader.cancel();
-        return { ok: false, filename, error: '已取消下载' };
+        return { ok: false, filename: finalFilename, error: '已取消下载' };
       }
       const { done, value } = await reader.read();
       if (done) break;
@@ -333,14 +446,56 @@ export async function downloadTrackToClient(
     const blobUrl = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = blobUrl;
-    a.download = filename;
+    a.download = finalFilename;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
     setTimeout(() => URL.revokeObjectURL(blobUrl), 15000);
+
+    // 降级模式额外下载歌词
+    if (saveLyrics && lyricsHeader) {
+      try {
+        const lrcText = decodeURIComponent(lyricsHeader);
+        if (lrcText.trim()) {
+          const lrcBlob = new Blob([lrcText], { type: 'text/plain;charset=utf-8' });
+          const lrcUrl = URL.createObjectURL(lrcBlob);
+          const lrcA = document.createElement('a');
+          lrcA.href = lrcUrl;
+          lrcA.download = `${finalStem}.lrc`;
+          document.body.appendChild(lrcA);
+          lrcA.click();
+          document.body.removeChild(lrcA);
+          setTimeout(() => URL.revokeObjectURL(lrcUrl), 15000);
+        }
+      } catch {}
+    }
+
+    // 降级模式额外下载封面
+    if (saveCoverFile) {
+      const coverUrl = (coverUrlHeader ? decodeURIComponent(coverUrlHeader) : '') || track.cover;
+      if (coverUrl) {
+        try {
+          const coverRes = await fetch(`/api/player/cover-proxy?url=${encodeURIComponent(coverUrl)}`, {
+            signal: options?.signal,
+          });
+          if (coverRes.ok) {
+            const coverBlob = await coverRes.blob();
+            const coverBlobUrl = URL.createObjectURL(coverBlob);
+            const coverA = document.createElement('a');
+            coverA.href = coverBlobUrl;
+            coverA.download = `${finalStem}.jpg`;
+            document.body.appendChild(coverA);
+            coverA.click();
+            document.body.removeChild(coverA);
+            setTimeout(() => URL.revokeObjectURL(coverBlobUrl), 15000);
+          }
+        } catch {}
+      }
+    }
+
     options?.onProgress?.(100, receivedBytes, totalBytes || receivedBytes, 0);
 
-    return { ok: true, filename };
+    return { ok: true, filename: finalFilename };
   } catch (err: any) {
     if (options?.signal?.aborted || err?.name === 'AbortError' || err?.message === '已取消下载') {
       return { ok: false, filename: track.title, error: '已取消下载' };

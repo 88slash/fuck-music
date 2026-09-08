@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Batch, Quality, TaskEvent, TaskItem, Track } from '@fm/shared';
 import { downloadTrackToClient } from './dir-handle.ts';
+import { getLocalCustomSettings } from './local-settings.ts';
 
 /**
  * 任务状态订阅与客户端任务管理。
@@ -26,7 +27,7 @@ class ClientTaskManager {
   private batches = new Map<string, Batch>();
   private contexts = new Map<string, ClientTaskContext>();
   private listeners = new Set<() => void>();
-  private queueRunning = false;
+  private activeWorkers = 0;
 
   getTasksMap(): Map<string, TaskItem> {
     return this.tasks;
@@ -98,46 +99,82 @@ class ClientTaskManager {
     });
 
     this.notify();
-    void this.processQueue();
+    this.processQueue();
     return batchId;
   }
 
-  private async processQueue(): Promise<void> {
-    if (this.queueRunning) return;
-    this.queueRunning = true;
-
-    try {
-      while (true) {
-        // 寻找下一个排队中的任务
-        const nextId = Array.from(this.tasks.keys()).find((id) => {
-          const t = this.tasks.get(id);
-          return t && t.status === 'queued';
-        });
-
-        if (!nextId) break;
-
-        const task = this.tasks.get(nextId)!;
-        const ctx = this.contexts.get(nextId);
+  /** 从任务池中认领下一个排队中的任务，立即锁定为 resolving 状态防并发竞争 */
+  private claimNextQueuedTask(): { task: TaskItem; ctx: ClientTaskContext } | null {
+    for (const [id, task] of this.tasks.entries()) {
+      if (task.status === 'queued') {
+        const ctx = this.contexts.get(id);
         if (!ctx || !task.track) {
           task.status = 'failed';
           task.error = '任务上下文丢失';
-          this.notify();
           continue;
         }
-
-        // 状态转为解析音源
         task.status = 'resolving';
         task.startedAt = Date.now();
         task.message = '正在解析音源...';
-        this.notify();
+        return { task, ctx };
+      }
+    }
+    return null;
+  }
 
-        const abortCtrl = new AbortController();
-        ctx.abortController = abortCtrl;
+  /**
+   * 并发队列调度器：读取设置中的 downloadConcurrency 并行拉起 worker 处理
+   */
+  private processQueue(): void {
+    const custom = getLocalCustomSettings();
+    const maxConcurrency = Math.max(1, Math.min(12, custom.downloadConcurrency || 3));
+
+    while (this.activeWorkers < maxConcurrency) {
+      const claimed = this.claimNextQueuedTask();
+      if (!claimed) break;
+
+      this.activeWorkers++;
+      this.notify();
+
+      void this.runTaskWorker(claimed.task, claimed.ctx).finally(() => {
+        this.activeWorkers--;
+        this.processQueue();
+      });
+    }
+  }
+
+  /**
+   * 单个任务 Worker，支持失败自动重试、同名跳过处理与进度回调
+   */
+  private async runTaskWorker(task: TaskItem, ctx: ClientTaskContext): Promise<void> {
+    const custom = getLocalCustomSettings();
+    const maxRetries = Math.max(0, custom.retries || 0);
+    const abortCtrl = new AbortController();
+    ctx.abortController = abortCtrl;
+
+    try {
+      for (let attempt = 0; attempt <= maxRetries; attempt++) {
+        if (abortCtrl.signal.aborted) {
+          task.status = 'canceled';
+          task.message = '已取消';
+          task.speedBps = 0;
+          this.updateBatchCount(task.batchId, 'skipped');
+          return;
+        }
+
+        if (attempt > 0) {
+          task.status = 'resolving';
+          task.message = `正在第 ${attempt} 次重试...`;
+          this.notify();
+          await new Promise((r) => setTimeout(r, 600));
+          if (abortCtrl.signal.aborted) return;
+        }
 
         try {
+          const effectiveQuality = ctx.options.quality || custom.preferredQuality;
           const res = await downloadTrackToClient(
-            task.track,
-            ctx.options.quality,
+            task.track!,
+            effectiveQuality,
             ctx.options.dirHandle,
             {
               index: ctx.index,
@@ -160,7 +197,20 @@ class ClientTaskManager {
             task.message = '已取消';
             task.speedBps = 0;
             this.updateBatchCount(task.batchId, 'skipped');
-          } else if (res.ok) {
+            return;
+          }
+
+          if (res.skipped) {
+            task.status = 'skipped';
+            task.finishedAt = Date.now();
+            task.outputPath = res.filename;
+            task.message = '同名文件已存在，已跳过';
+            task.speedBps = 0;
+            this.updateBatchCount(task.batchId, 'skipped');
+            return;
+          }
+
+          if (res.ok) {
             task.status = 'done';
             task.progress = 100;
             task.finishedAt = Date.now();
@@ -168,34 +218,45 @@ class ClientTaskManager {
             task.message = '已保存到电脑本地';
             task.speedBps = 0;
             this.updateBatchCount(task.batchId, 'done');
-          } else {
-            task.status = 'failed';
-            task.finishedAt = Date.now();
-            task.error = res.error || '下载失败';
-            task.message = '音源不可用或下载异常';
-            task.speedBps = 0;
-            this.updateBatchCount(task.batchId, 'failed');
+            return;
           }
+
+          // 如果失败且仍有重试机会，进入下一次循环
+          if (attempt < maxRetries) {
+            continue;
+          }
+
+          task.status = 'failed';
+          task.finishedAt = Date.now();
+          task.error = res.error || '下载失败';
+          task.message = '音源不可用或下载异常';
+          task.speedBps = 0;
+          this.updateBatchCount(task.batchId, 'failed');
+          return;
         } catch (err: any) {
           if (abortCtrl.signal.aborted || err?.message === '已取消下载') {
             task.status = 'canceled';
             task.message = '已取消';
             task.speedBps = 0;
             this.updateBatchCount(task.batchId, 'skipped');
-          } else {
-            task.status = 'failed';
-            task.finishedAt = Date.now();
-            task.error = err?.message || '下载异常';
-            task.speedBps = 0;
-            this.updateBatchCount(task.batchId, 'failed');
+            return;
           }
-        } finally {
-          ctx.abortController = undefined;
-          this.notify();
+
+          if (attempt < maxRetries) {
+            continue;
+          }
+
+          task.status = 'failed';
+          task.finishedAt = Date.now();
+          task.error = err?.message || '下载异常';
+          task.speedBps = 0;
+          this.updateBatchCount(task.batchId, 'failed');
+          return;
         }
       }
     } finally {
-      this.queueRunning = false;
+      ctx.abortController = undefined;
+      this.notify();
     }
   }
 
