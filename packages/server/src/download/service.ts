@@ -411,7 +411,7 @@ function resolveSafePath(args: RunArgs, settings: ReturnType<typeof getSettings>
  * 封面 / 歌词
  * ------------------------------------------------------------------ */
 
-async function fetchExtras(
+export async function fetchExtras(
   original: Track,
   sourceTrack: Track,
   signal: AbortSignal,

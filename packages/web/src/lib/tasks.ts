@@ -17,6 +17,7 @@ interface ClientTaskContext {
     playlistName?: string;
     dirHandle?: FileSystemDirectoryHandle | null;
   };
+  index?: number;
   abortController?: AbortController;
 }
 
@@ -93,7 +94,7 @@ class ClientTaskManager {
       };
 
       this.tasks.set(taskId, taskItem);
-      this.contexts.set(taskId, { task: taskItem, options });
+      this.contexts.set(taskId, { task: taskItem, options, index: idx + 1 });
     });
 
     this.notify();
@@ -139,6 +140,8 @@ class ClientTaskManager {
             ctx.options.quality,
             ctx.options.dirHandle,
             {
+              index: ctx.index,
+              playlistName: ctx.options.playlistName,
               signal: abortCtrl.signal,
               onProgress: (progress, receivedBytes, totalBytes, speedBps) => {
                 task.status = 'running';

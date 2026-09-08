@@ -1,5 +1,7 @@
 import type { Track, Quality } from '@fm/shared';
+import { renderFilename, sanitizeFilename } from '@fm/shared';
 import { api } from './api.ts';
+import { getLocalCustomSettings } from './local-settings.ts';
 
 const DB_NAME = 'fm_storage';
 const STORE_NAME = 'handles';
@@ -149,41 +151,104 @@ export async function ensureDownloadDirOrPrompt(): Promise<{
 
 /** 生成合法的文件名 */
 export function sanitizeFileName(name: string): string {
-  return name.replace(/[/\\?%*:|"<>]/g, '_').trim();
+  return sanitizeFilename(name);
+}
+
+/**
+ * 根据用户设置的文件名模板计算文件名
+ */
+export function computeFilename(
+  track: Track,
+  format: string,
+  options?: {
+    index?: number;
+    playlistName?: string;
+    quality?: Quality;
+  },
+): string {
+  const custom = getLocalCustomSettings();
+  const template = custom.filenameTemplate?.trim() || '{artist} - {title}';
+  const ext = (format || 'mp3').toLowerCase().replace(/^\./, '') || 'mp3';
+  const artistStr = (track.artists || []).join('、') || '群星';
+
+  const stemRaw = renderFilename(template, {
+    title: track.title,
+    artist: artistStr,
+    album: track.album ?? '',
+    index: options?.index !== undefined ? String(options.index).padStart(2, '0') : '',
+    platform: track.platform,
+    quality: options?.quality ?? '',
+    playlist: options?.playlistName ?? '',
+    ext,
+  });
+
+  const stem = sanitizeFilename(stemRaw || `${artistStr} - ${track.title}`);
+  return `${stem}.${ext}`;
 }
 
 /**
  * 将一首歌曲直接下载保存到用户的当前电脑上：
- * 1. 若提供了 dirHandle 或能获取到本地文件夹句柄，直接写入该本地文件夹；
- * 2. 否则触发浏览器原生下载流（保存到电脑默认下载目录）。
+ * 1. 优先调用服务端 /api/player/download-file，自动下载并内嵌高清封面图与 ID3 元数据标签；
+ * 2. 按照用户在设置中自定义的文件名模板命名；
+ * 3. 若配置了本地文件夹句柄，直接写入该本地文件夹；否则触发浏览器原生下载流。
  */
 export async function downloadTrackToClient(
   track: Track,
   quality?: Quality,
   prepickedDir?: FileSystemDirectoryHandle | null,
   options?: {
+    index?: number;
+    playlistName?: string;
     onProgress?: (progress: number, receivedBytes: number, totalBytes: number, speedBps: number) => void;
     signal?: AbortSignal;
   },
 ): Promise<{ ok: boolean; filename: string; error?: string }> {
   try {
-    // 1. 请求服务端解析真实音频与流地址
-    const res = await api.resolveTrack(track, quality);
-    if (!res || !res.streamUrl) {
-      return { ok: false, filename: track.title, error: '未能解析到可用的音频流' };
-    }
-    const ext = res.source?.format || 'mp3';
-    const artistStr = (track.artists || []).join('、') || '群星';
-    const filename = sanitizeFileName(`${artistStr} - ${track.title}.${ext}`);
-    const streamUrl = `${res.streamUrl}&download=1&filename=${encodeURIComponent(filename)}`;
+    let fetchRes: Response | null = null;
+    let ext = 'mp3';
 
-    // 2. 检查本地文件夹读写句柄
+    // 1. 优先请求服务端带内嵌封面和 ID3 标签的专用下载流
+    try {
+      const tagRes = await fetch('/api/player/download-file', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ track, quality }),
+        signal: options?.signal,
+      });
+      if (tagRes.ok && tagRes.body) {
+        fetchRes = tagRes;
+        ext = tagRes.headers.get('x-audio-format') || 'mp3';
+      }
+    } catch (err: any) {
+      if (options?.signal?.aborted || err?.name === 'AbortError') {
+        return { ok: false, filename: track.title, error: '已取消下载' };
+      }
+      console.warn('下载带标签音频流异常，尝试降级为原始流', err);
+    }
+
+    // 2. 降级方案：若带封面下载不可用，走原有的解析音源与流反代
+    if (!fetchRes) {
+      const res = await api.resolveTrack(track, quality);
+      if (!res || !res.streamUrl) {
+        return { ok: false, filename: track.title, error: '未能解析到可用的音频流' };
+      }
+      ext = res.source?.format || 'mp3';
+      const streamUrl = `${res.streamUrl}&download=1`;
+      fetchRes = await fetch(streamUrl, { signal: options?.signal });
+      if (!fetchRes.ok || !fetchRes.body) {
+        throw new Error(`获取音频流失败 (HTTP ${fetchRes.status})`);
+      }
+    }
+
+    // 3. 计算符合用户设置格式的文件名
+    const filename = computeFilename(track, ext, {
+      index: options?.index,
+      playlistName: options?.playlistName,
+      quality,
+    });
+
+    // 4. 检查本地文件夹读写句柄
     const dirHandle = prepickedDir ?? (await getStoredDownloadDirHandle());
-
-    const fetchRes = await fetch(streamUrl, { signal: options?.signal });
-    if (!fetchRes.ok || !fetchRes.body) {
-      throw new Error(`获取音频流失败 (HTTP ${fetchRes.status})`);
-    }
 
     const contentLength = fetchRes.headers.get('content-length');
     const totalBytes = contentLength ? parseInt(contentLength, 10) : 0;
@@ -240,7 +305,7 @@ export async function downloadTrackToClient(
       }
     }
 
-    // 3. 降级方式：如果 dirHandle 无法写入或不存在，流式收集 chunks 转为 Blob 原生下载
+    // 5. 降级方式：如果 dirHandle 无法写入或不存在，流式收集 chunks 转为 Blob 原生下载
     const chunks: Uint8Array[] = [];
     while (true) {
       if (options?.signal?.aborted) {
@@ -263,7 +328,8 @@ export async function downloadTrackToClient(
       }
     }
 
-    const blob = new Blob(chunks, { type: 'audio/mpeg' });
+    const mimeType = ext === 'flac' ? 'audio/flac' : ext === 'm4a' ? 'audio/mp4' : 'audio/mpeg';
+    const blob = new Blob(chunks, { type: mimeType });
     const blobUrl = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = blobUrl;

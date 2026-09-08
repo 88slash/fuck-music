@@ -1,5 +1,6 @@
-import { createReadStream, existsSync, statSync } from 'node:fs';
-import { extname, resolve, basename } from 'node:path';
+import { createReadStream, existsSync, statSync, unlinkSync } from 'node:fs';
+import { extname, resolve, basename, join } from 'node:path';
+import { tmpdir } from 'node:os';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { fetch as undiciFetch } from 'undici';
 import { z } from 'zod';
@@ -9,9 +10,12 @@ import { handler, parse } from './helpers.js';
 import { Errors } from '../core/errors.js';
 import { getSettings } from '../core/settings.js';
 import { DATA_DIR, DEFAULT_CONVERT_DIR, DEFAULT_DOWNLOAD_DIR } from '../core/paths.js';
-import { resolveAudio } from '../features/resolve.js';
+import { resolveAudio, resolveWithDowngrade } from '../features/resolve.js';
 import { guessExtension, DESKTOP_UA } from '../core/http.js';
 import { log } from '../core/logger.js';
+import { writeTags } from '../download/tagger.js';
+import { downloadFile } from '../download/downloader.js';
+import { fetchExtras } from '../download/service.js';
 
 const logger = log.child('player');
 
@@ -268,6 +272,92 @@ export function registerPlayerRoutes(app: FastifyInstance): void {
         .header('content-type', mimeType)
         .header('accept-ranges', 'bytes')
         .send(stream);
+    }
+  });
+
+  /**
+   * 4. 客户端专用下载接口（带内嵌封面、歌词与元数据标签）：
+   * 自动解析音源、下载音频，并并发获取高清封面与歌词，通过 tagger 写入 ID3/元数据标签后流式传输
+   */
+  app.post('/api/player/download-file', async (req: FastifyRequest, reply: FastifyReply) => {
+    const body = parse(
+      z.object({
+        track: trackSchema,
+        quality: z.enum(QUALITY_ORDER as [Quality, ...Quality[]]).optional(),
+      }),
+      req.body,
+    );
+
+    const quality = body.quality ?? getSettings().preferredQuality;
+    const { source } = await resolveWithDowngrade(body.track as Track, quality, {
+      crossPlatform: true,
+      usePlugins: true,
+    });
+
+    if (!source?.url) {
+      throw Errors.notFound('未能解析到可用音频流');
+    }
+
+    const ext = (source.format || 'mp3').toLowerCase().replace(/^\./, '');
+    const tempFile = join(tmpdir(), `fm_dl_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${ext}`);
+
+    try {
+      const abortCtrl = new AbortController();
+      req.raw.on('close', () => abortCtrl.abort());
+
+      // 并发执行：1. 下载音频到临时文件；2. 拉取封面与歌词
+      const coverUrl = (body.track as Track).cover ?? (source as any).sourceTrack?.cover;
+      const [downloadRes, extras] = await Promise.all([
+        downloadFile({
+          url: source.url,
+          dest: tempFile,
+          headers: source.headers,
+          signal: abortCtrl.signal,
+        }),
+        fetchExtras(body.track as Track, (source as any).sourceTrack ?? (body.track as Track), abortCtrl.signal),
+      ]);
+
+      // 写入封面及 ID3/元数据标签
+      try {
+        await writeTags(tempFile, {
+          track: body.track as Track,
+          cover: extras.cover,
+          lyrics: extras.lyrics,
+          embedCover: true,
+        });
+      } catch (tagErr) {
+        logger.warn('写入标签/封面失败，降级返回原音频', tagErr);
+      }
+
+      const stat = statSync(tempFile);
+      const mimeType = getAudioMime(tempFile, ext);
+
+      reply.header('content-type', mimeType);
+      reply.header('content-length', stat.size);
+      reply.header('x-audio-format', ext);
+      reply.header('cache-control', 'no-store');
+
+      const stream = createReadStream(tempFile);
+      let cleaned = false;
+      const cleanup = (): void => {
+        if (cleaned) return;
+        cleaned = true;
+        try {
+          if (existsSync(tempFile)) unlinkSync(tempFile);
+        } catch {}
+      };
+
+      stream.on('close', cleanup);
+      stream.on('error', cleanup);
+      reply.raw.on('finish', cleanup);
+      reply.raw.on('close', cleanup);
+
+      return reply.send(stream);
+    } catch (err: any) {
+      try {
+        if (existsSync(tempFile)) unlinkSync(tempFile);
+      } catch {}
+      throw err;
     }
   });
 }
