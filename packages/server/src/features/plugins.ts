@@ -249,7 +249,7 @@ async function runScriptPlugin(
   const pending = script.runInContext(context, { timeout: 10_000, breakOnSigint: true }) as Promise<void>;
   await Promise.race([
     pending,
-    new Promise((_, reject) => setTimeout(() => reject(new Error('插件脚本执行超过 15 秒')), 15_000)),
+    new Promise((_, reject) => setTimeout(() => reject(new Error('插件脚本执行超过 6 秒')), 6_000)),
   ]);
 
   const out = sandbox['result'];
@@ -281,7 +281,57 @@ async function runScriptPlugin(
  * 调度
  * ------------------------------------------------------------------ */
 
-/** 按优先级依次尝试所有启用的插件，第一个给出可用地址的胜出 */
+async function runSinglePlugin(
+  plugin: SourcePlugin,
+  track: Track,
+  quality: Quality,
+  signal?: AbortSignal,
+): Promise<AudioSource | null> {
+  const timeoutMs = 6000;
+  const ctrl = new AbortController();
+  const onAbort = () => ctrl.abort();
+  signal?.addEventListener('abort', onAbort);
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+
+  try {
+    const src =
+      plugin.kind === 'http'
+        ? await runHttpPlugin(plugin, track, quality, ctrl.signal)
+        : await runScriptPlugin(plugin, track, quality, ctrl.signal);
+
+    if (src?.url) {
+      // 对插件返回的音频直链进行轻量可用性探活（防御404死链或失效接口）
+      const probe = await request(src.url, {
+        method: 'GET',
+        headers: { ...(src.headers ?? {}), range: 'bytes=0-100' },
+        retries: 0,
+        timeout: 2500,
+        signal: ctrl.signal,
+      }).catch(() => null);
+
+      if (probe && probe.status >= 400) {
+        logger.warn(`插件「${plugin.name}」返回的直链不可用 (HTTP ${probe.status})，跳过该插件`);
+        return null;
+      }
+      return src;
+    }
+    return null;
+  } catch (err) {
+    const message = (err as Error).message.slice(0, 200);
+    logger.debug(`插件「${plugin.name}」未命中或跳过：${message}`);
+    return null;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onAbort);
+  }
+}
+
+/**
+ * 调度：阶梯竞速（Staggered Race）
+ * 多个插件启用时，按优先级依次间隔 300ms 启动下一个插件。
+ * 只要某个插件率先给出可用地址并探活通过，立即胜出并中止其他插件请求。
+ * 既保证高优先级插件的优先权，又彻底避免某个劣质/重试插件卡死整个播放解析。
+ */
 export async function resolveViaPlugins(
   track: Track,
   quality: Quality,
@@ -292,35 +342,55 @@ export async function resolveViaPlugins(
     .filter((p) => !p.platforms?.length || p.platforms.includes(track.platform))
     .sort((a, b) => a.priority - b.priority);
 
-  for (const plugin of enabled) {
-    try {
-      const src = plugin.kind === 'http'
-        ? await runHttpPlugin(plugin, track, quality, signal)
-        : await runScriptPlugin(plugin, track, quality, signal);
-
-      if (src) {
-        // 对插件返回的音频直链进行轻量可用性探活（防御404死链或失效接口）
-        const probe = await request(src.url, {
-          method: 'GET',
-          headers: { ...(src.headers ?? {}), range: 'bytes=0-100' },
-          retries: 0,
-          timeout: 3000,
-          signal,
-        }).catch(() => null);
-
-        if (probe && probe.status >= 400) {
-          logger.warn(`插件「${plugin.name}」返回的直链不可用 (HTTP ${probe.status})，跳过该插件`);
-          continue;
-        }
-
-        return src;
-      }
-    } catch (err) {
-      const message = (err as Error).message.slice(0, 200);
-      logger.debug(`插件「${plugin.name}」未命中或跳过：${message}`);
-    }
+  if (!enabled.length) return null;
+  if (enabled.length === 1) {
+    return runSinglePlugin(enabled[0]!, track, quality, signal);
   }
-  return null;
+
+  const masterCtrl = new AbortController();
+  const onParentAbort = () => masterCtrl.abort();
+  signal?.addEventListener('abort', onParentAbort);
+
+  const STAGGER_MS = 300;
+
+  try {
+    return await new Promise<AudioSource | null>((resolve) => {
+      let settledCount = 0;
+      let isResolved = false;
+      const total = enabled.length;
+
+      const finish = (result: AudioSource | null) => {
+        if (isResolved) return;
+        isResolved = true;
+        masterCtrl.abort();
+        resolve(result);
+      };
+
+      enabled.forEach((plugin, index) => {
+        const delay = index * STAGGER_MS;
+        const timer = setTimeout(() => {
+          if (isResolved || masterCtrl.signal.aborted) return;
+          runSinglePlugin(plugin, track, quality, masterCtrl.signal)
+            .then((src) => {
+              if (src && !isResolved) {
+                finish(src);
+              }
+            })
+            .catch(() => {})
+            .finally(() => {
+              settledCount += 1;
+              if (settledCount >= total && !isResolved) {
+                finish(null);
+              }
+            });
+        }, delay);
+
+        masterCtrl.signal.addEventListener('abort', () => clearTimeout(timer));
+      });
+    });
+  } finally {
+    signal?.removeEventListener('abort', onParentAbort);
+  }
 }
 
 /** 用一首指定的歌试跑插件，用于「设置」页里的连通性检测 */

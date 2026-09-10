@@ -184,7 +184,7 @@ export async function runLxSourcePlugin(
         headers['content-type'] ??= 'application/x-www-form-urlencoded';
       }
 
-      const timeout = typeof options.timeout === 'number' ? options.timeout : 15_000;
+      const timeout = typeof options.timeout === 'number' ? Math.min(options.timeout, 8_000) : 6_000;
 
       httpRequest(url, {
         method,
@@ -349,7 +349,7 @@ export async function runLxSourcePlugin(
     const p = requestHandler(requestPayload);
     const result = await Promise.race([
       Promise.resolve(p),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('请求音频地址超时')), 15_000)),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('请求音频地址超时')), 6_000)),
     ]);
 
     if (!result) return null;
