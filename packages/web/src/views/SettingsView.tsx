@@ -24,11 +24,13 @@ import {
 import { DirPickerInput } from '../ui/DirPickerInput.tsx';
 import {
   IconFolder,
+  IconGripVertical,
   IconImport,
   IconLock,
   IconPlugin,
   IconPlus,
   IconRefresh,
+  IconSort,
   IconTrash,
 } from '../ui/icons.tsx';
 import { useAuth } from '../lib/auth-context.tsx';
@@ -690,6 +692,71 @@ function PluginSection(): React.ReactElement {
     }
   };
 
+  const [draggedId, setDraggedId] = useState<string | null>(null);
+  const [dragOverId, setDragOverId] = useState<string | null>(null);
+  const [sorting, setSorting] = useState(false);
+
+  const handleDrop = async (targetId: string): Promise<void> => {
+    if (!draggedId || draggedId === targetId) return;
+    const oldIdx = plugins.findIndex((x) => x.id === draggedId);
+    const newIdx = plugins.findIndex((x) => x.id === targetId);
+    if (oldIdx < 0 || newIdx < 0) return;
+
+    const next = [...plugins];
+    const [moved] = next.splice(oldIdx, 1);
+    next.splice(newIdx, 0, moved!);
+
+    setPlugins(next);
+    setDraggedId(null);
+    setDragOverId(null);
+
+    try {
+      const res = await api.reorderPlugins(next.map((x) => x.id));
+      setPlugins(res.plugins);
+      toast.ok('已调整优先级');
+    } catch {
+      toast.error('调整优先级失败');
+      void load();
+    }
+  };
+
+  const autoSort = async (): Promise<void> => {
+    if (plugins.length <= 1) return;
+    setSorting(true);
+    try {
+      const next = [...plugins].sort((a, b) => {
+        // 1. 启用的排在前面
+        if (a.enabled !== b.enabled) return a.enabled ? -1 : 1;
+
+        // 2. 健康状态判断：连通成功的排最前，未检测的排中间，失败的排最后
+        const statusScore = (p: SourcePlugin) => {
+          if (!p.health) return 1;
+          return p.health.ok ? 0 : 2;
+        };
+        const scoreA = statusScore(a);
+        const scoreB = statusScore(b);
+        if (scoreA !== scoreB) return scoreA - scoreB;
+
+        // 3. 同为正常可用状态时，按延迟 (latencyMs) 从小到大升序排序
+        const latA = a.health?.latencyMs ?? 999999;
+        const latB = b.health?.latencyMs ?? 999999;
+        if (latA !== latB) return latA - latB;
+
+        return a.priority - b.priority;
+      });
+
+      setPlugins(next);
+      const res = await api.reorderPlugins(next.map((x) => x.id));
+      setPlugins(res.plugins);
+      toast.ok('一键排序完成', '已根据延迟由低到高自动优化优先级');
+    } catch {
+      toast.error('排序失败');
+      void load();
+    } finally {
+      setSorting(false);
+    }
+  };
+
   return (
     <>
       <Card>
@@ -707,6 +774,18 @@ function PluginSection(): React.ReactElement {
               >
                 <IconRefresh size={13} className={testingAll ? 'animate-spin' : ''} />
                 <span>一键检测</span>
+              </Button>
+            ) : null}
+            {plugins.length > 1 ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                loading={sorting}
+                onClick={() => void autoSort()}
+                title="根据延迟由低到高自动优化排序优先级"
+              >
+                <IconSort size={13} />
+                <span>一键排序</span>
               </Button>
             ) : null}
             <Button
@@ -740,7 +819,41 @@ function PluginSection(): React.ReactElement {
       ) : (
         <div className="space-y-1">
           {plugins.map((p) => (
-            <div key={p.id} className="flex items-center gap-2.5 rounded-[14px] border px-3 py-2.5 hairline">
+            <div
+              key={p.id}
+              draggable
+              onDragStart={(e) => {
+                e.dataTransfer.setData('text/plain', p.id);
+                setDraggedId(p.id);
+              }}
+              onDragOver={(e) => {
+                e.preventDefault();
+                if (dragOverId !== p.id) setDragOverId(p.id);
+              }}
+              onDragLeave={() => {
+                if (dragOverId === p.id) setDragOverId(null);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                void handleDrop(p.id);
+              }}
+              onDragEnd={() => {
+                setDraggedId(null);
+                setDragOverId(null);
+              }}
+              className={cx(
+                'flex items-center gap-2.5 rounded-[14px] border px-3 py-2.5 hairline transition-all duration-200',
+                draggedId === p.id && 'opacity-40 scale-[0.98] border-dashed border-white/30',
+                dragOverId === p.id && draggedId !== p.id && 'border-[var(--accent)] bg-[var(--accent)]/10 translate-y-0.5',
+              )}
+            >
+              <div
+                className="cursor-grab active:cursor-grabbing text-faint hover:text-white transition-colors select-none -ml-1 p-1 rounded hover:bg-white/5"
+                title="按住拖动可调整优先级"
+              >
+                <IconGripVertical size={14} />
+              </div>
+
               <Dot
                 color={
                   !p.enabled
@@ -753,11 +866,29 @@ function PluginSection(): React.ReactElement {
                 }
               />
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 flex-wrap">
                   <span className="truncate-1 text-[12.5px] font-medium">{p.name}</span>
                   {p.version ? <Tag>{p.version.startsWith('v') ? p.version : `v${p.version}`}</Tag> : null}
                   <Tag>{p.kind === 'http' ? 'HTTP' : '脚本'}</Tag>
                   <Tag>优先级 {p.priority}</Tag>
+                  {p.health?.latencyMs !== undefined ? (
+                    <Tag
+                      color={
+                        !p.health.ok
+                          ? 'var(--danger)'
+                          : p.health.latencyMs < 800
+                            ? 'var(--ok)'
+                            : p.health.latencyMs < 2500
+                              ? 'var(--warn)'
+                              : 'var(--danger)'
+                      }
+                      title={`检测响应延迟: ${p.health.latencyMs}ms`}
+                    >
+                      {p.health.latencyMs < 1000
+                        ? `${p.health.latencyMs}ms`
+                        : `${(p.health.latencyMs / 1000).toFixed(1)}s`}
+                    </Tag>
+                  ) : null}
                   {!p.enabled ? <Tag color="var(--text-tertiary)">已停用</Tag> : null}
                 </div>
                 <div className="text-faint mt-0.5 text-[11px]">
@@ -766,7 +897,9 @@ function PluginSection(): React.ReactElement {
                     ? p.platforms.map((x) => PLATFORMS[x].short).join('、')
                     : '所有平台'}
                   {p.health
-                    ? ` · 上次检测${p.health.ok ? '通过' : `失败：${p.health.message ?? ''}`}`
+                    ? ` · 上次检测${p.health.ok ? '通过' : `失败：${p.health.message ?? ''}`}${
+                        p.health.latencyMs !== undefined ? ` (${p.health.latencyMs}ms)` : ''
+                      }`
                     : ' · 还没检测过'}
                 </div>
               </div>

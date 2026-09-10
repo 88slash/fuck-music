@@ -414,6 +414,9 @@ export const api = {
       sample: { platform: PlatformId; id: string; title: string; artists: string[] };
     }>('POST', `/api/plugins/${encodeURIComponent(id)}/test`, { quality }),
 
+  reorderPlugins: (ids: string[]) =>
+    call<{ plugins: SourcePlugin[] }>('POST', '/api/plugins/reorder', { ids }),
+
   /* ---------------- 文件系统 ---------------- */
 
   chooseDir: () => call<{ path?: string; cancelled: boolean }>('POST', '/api/fs/choose-dir'),

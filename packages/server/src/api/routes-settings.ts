@@ -21,6 +21,7 @@ import {
   deletePlugin,
   listPlugins,
   savePlugin,
+  reorderPlugins,
   testPlugin,
   importPluginFromUrl,
   PLUGIN_TEMPLATES,
@@ -195,6 +196,15 @@ export function registerSettingsRoutes(app: FastifyInstance): void {
       const removed = deletePlugin(id);
       if (!removed) throw Errors.notFound(`插件 ${id} 不存在`);
       return { removed: true };
+    }),
+  );
+
+  /** 批量重排序插件优先级 */
+  app.post(
+    '/api/plugins/reorder',
+    handler((req) => {
+      const { ids } = parse(z.object({ ids: z.array(z.string()) }), req.body);
+      return { plugins: reorderPlugins(ids) };
     }),
   );
 

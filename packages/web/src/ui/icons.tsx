@@ -315,4 +315,21 @@ export const IconEyeOff = (p: IconProps) => (
   </Svg>
 );
 
+export const IconGripVertical = (p: IconProps) => (
+  <Svg {...p}>
+    <circle cx="9" cy="6" r="1.5" fill="currentColor" stroke="none" />
+    <circle cx="9" cy="12" r="1.5" fill="currentColor" stroke="none" />
+    <circle cx="9" cy="18" r="1.5" fill="currentColor" stroke="none" />
+    <circle cx="15" cy="6" r="1.5" fill="currentColor" stroke="none" />
+    <circle cx="15" cy="12" r="1.5" fill="currentColor" stroke="none" />
+    <circle cx="15" cy="18" r="1.5" fill="currentColor" stroke="none" />
+  </Svg>
+);
+
+export const IconSort = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M3 6h18M6 12h12M9 18h6" />
+  </Svg>
+);
+
 

@@ -58,6 +58,25 @@ export function deletePlugin(id: string): boolean {
   return true;
 }
 
+/** 按照给定的 ID 顺序重新设置插件优先级 (1, 2, 3...) */
+export function reorderPlugins(ids: string[]): SourcePlugin[] {
+  const current = store.get();
+  const idMap = new Map<string, number>();
+  ids.forEach((id, idx) => idMap.set(id, idx + 1));
+
+  const updated = current.map((p) => {
+    if (idMap.has(p.id)) {
+      return { ...p, priority: idMap.get(p.id)! };
+    }
+    return p;
+  });
+
+  updated.sort((a, b) => a.priority - b.priority);
+  store.set(updated);
+  logger.info(`已重新调整音源插件优先级顺序 (${ids.length} 个)`);
+  return updated;
+}
+
 export function setPluginHealth(id: string, health: SourcePlugin['health']): void {
   store.update((list) =>
     list.map((p) => (p.id === id ? { ...p, ...(health ? { health } : {}) } : p)),
