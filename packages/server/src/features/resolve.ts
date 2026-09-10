@@ -3,6 +3,7 @@ import { QUALITY_ORDER, trackLabel } from '@fm/shared';
 import { contextFor, tryGetProvider } from '../providers/index.js';
 import { getSettings } from '../core/settings.js';
 import { log } from '../core/logger.js';
+import { probeUrl } from '../core/http.js';
 import { findMatch } from './matcher.js';
 import { resolveViaPlugins } from './plugins.js';
 
@@ -44,7 +45,7 @@ function isExcluded(resolvedBy: string, exclude: string[] | undefined): boolean 
  * 校验解析出的音源是否有效。
  * 拦截第三方错误语音占位地址（如 panspace）及明显短于正常歌曲时长的试听片段。
  */
-function isValidAudioSource(src: AudioSource | null, track: Track): boolean {
+async function isValidAudioSource(src: AudioSource | null, track: Track): Promise<boolean> {
   if (!src?.url) return false;
   const url = src.url.toLowerCase();
 
@@ -53,9 +54,27 @@ function isValidAudioSource(src: AudioSource | null, track: Track): boolean {
     return false;
   }
 
-  // 2. 过滤文件大小明显异常的试听片段（原曲时长超 60 秒，但文件不足 250KB，128k下不足 15 秒）
-  if (src.size && src.size > 0 && (track.durationMs ?? 0) > 60_000) {
-    if (src.size < 250_000) {
+  // 2. 过滤显式标记的短时长试听片段
+  if (src.duration && src.duration > 0 && (track.durationMs ?? 0) > 45_000 && src.duration < 30) {
+    return false;
+  }
+
+  // 3. 过滤文件大小明显异常的试听片段（原曲时长超 60 秒，但文件不足 300KB，128k下不足 18 秒）
+  let size = src.size;
+  if (!size && (track.durationMs ?? 0) > 60_000) {
+    try {
+      const probe = await probeUrl(src.url, src.headers);
+      if (probe.size) {
+        size = probe.size;
+        src.size = size;
+      }
+    } catch {
+      // 探测失败不影响后续
+    }
+  }
+
+  if (size && size > 0 && (track.durationMs ?? 0) > 60_000) {
+    if (size < 300_000) {
       return false;
     }
   }
@@ -92,7 +111,7 @@ export async function resolveAudio(
     } else {
       try {
         const src = await own.resolveAudio(track, quality, contextFor(track.platform, opts.signal));
-        if (src && !isValidAudioSource(src, track)) {
+        if (src && !(await isValidAudioSource(src, track))) {
           trail.push(`${src.resolvedBy} 返回的是占位或试听音频，放弃并尝试下一个途径`);
         } else if (src && isExcluded(src.resolvedBy, opts.excludeResolvers)) {
           trail.push(`${src.resolvedBy} 这轮已被排除，换下一个途径`);
@@ -116,7 +135,7 @@ export async function resolveAudio(
   if (usePlugins) {
     try {
       const src = await resolveViaPlugins(track, quality, opts.signal);
-      if (src && !isValidAudioSource(src, track)) {
+      if (src && !(await isValidAudioSource(src, track))) {
         trail.push(`${src.resolvedBy} 返回的是占位或试听音频，放弃并换下一个途径`);
       } else if (src && isExcluded(src.resolvedBy, opts.excludeResolvers)) {
         trail.push(`${src.resolvedBy} 这轮已被排除`);
@@ -172,7 +191,7 @@ export async function resolveAudio(
         quality,
         contextFor(match.platform, opts.signal),
       );
-      if (src && !isValidAudioSource(src, match.track)) {
+      if (src && !(await isValidAudioSource(src, match.track))) {
         trail.push(`${match.platform} 内置返回的是占位或试听音频，放弃`);
       } else if (src && isExcluded(src.resolvedBy, opts.excludeResolvers)) {
         trail.push(`${src.resolvedBy} 这轮已被排除`);
@@ -191,7 +210,7 @@ export async function resolveAudio(
   if (usePlugins) {
     try {
       const src = await resolveViaPlugins(match.track, quality, opts.signal);
-      if (src && !isValidAudioSource(src, match.track)) {
+      if (src && !(await isValidAudioSource(src, match.track))) {
         trail.push(`匹配后的插件返回的是占位或试听音频，放弃`);
       } else if (src && !isExcluded(src.resolvedBy, opts.excludeResolvers)) {
         trail.push(`匹配后插件命中：${src.resolvedBy}`);

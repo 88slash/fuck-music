@@ -146,6 +146,8 @@ export interface AudioSource {
   format: string;
   /** 字节大小，若平台提供 */
   size?: number;
+  /** 音频时长（秒），若平台提供 */
+  duration?: number;
   /** 请求该 URL 时需要附带的请求头（部分音源要求 Referer / UA） */
   headers?: Record<string, string>;
   /** 解析来源：内置 provider 还是某个插件 */

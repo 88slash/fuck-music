@@ -186,48 +186,51 @@ export const qqProvider: MusicProvider = {
     };
 
     try {
-      const desktopRes = await getJson<{
-        'music.search.SearchCgiService'?: {
-          code?: number;
-          data?: {
-            meta?: { estimate_sum?: number };
-            body?: {
-              song?: { list?: QqDesktopSong[] };
-              singer?: {
-                list?: {
-                  singerID: number;
-                  singerMID: string;
-                  singerName: string;
-                  singerPic?: string;
-                  albumNum?: number;
-                  songNum?: number;
-                }[];
-              };
-              album?: {
-                list?: {
-                  albumID: number;
-                  albumMID: string;
-                  albumName: string;
-                  albumPic?: string;
-                  publicTime?: string;
-                  singer_list?: { id?: number; mid?: string; name?: string; title?: string }[];
-                  singerName?: string;
-                  song_count?: number;
-                }[];
-              };
-              songlist?: {
-                list?: {
-                  dissid: string | number;
-                  dissname: string;
-                  imgurl?: string;
-                  introduction?: string;
-                  song_count?: number;
-                  creator?: { name?: string };
-                }[];
-              };
+      type SearchPayload = {
+        code?: number;
+        data?: {
+          meta?: { estimate_sum?: number };
+          body?: {
+            song?: { list?: QqDesktopSong[] };
+            singer?: {
+              list?: {
+                singerID: number;
+                singerMID: string;
+                singerName: string;
+                singerPic?: string;
+                albumNum?: number;
+                songNum?: number;
+              }[];
+            };
+            album?: {
+              list?: {
+                albumID: number;
+                albumMID: string;
+                albumName: string;
+                albumPic?: string;
+                publicTime?: string;
+                singer_list?: { id?: number; mid?: string; name?: string; title?: string }[];
+                singerName?: string;
+                song_count?: number;
+              }[];
+            };
+            songlist?: {
+              list?: {
+                dissid: string | number;
+                dissname: string;
+                imgurl?: string;
+                introduction?: string;
+                song_count?: number;
+                creator?: { name?: string };
+              }[];
             };
           };
         };
+      };
+
+      const desktopRes = await getJson<{
+        req?: SearchPayload;
+        'music.search.SearchCgiService'?: SearchPayload;
       }>('https://u.y.qq.com/cgi-bin/musicu.fcg', {
         method: 'POST',
         headers: {
@@ -236,7 +239,11 @@ export const qqProvider: MusicProvider = {
           ...(ctx.cookie ? { cookie: ctx.cookie } : {}),
         },
         json: {
-          'music.search.SearchCgiService': {
+          comm: {
+            ct: '26',
+            cv: '0',
+          },
+          req: {
             module: 'music.search.SearchCgiService',
             method: 'DoSearchForQQMusicDesktop',
             param: {
@@ -250,7 +257,7 @@ export const qqProvider: MusicProvider = {
         ...(ctx.signal ? { signal: ctx.signal } : {}),
       });
 
-      const service = desktopRes['music.search.SearchCgiService'];
+      const service = desktopRes.req ?? desktopRes['music.search.SearchCgiService'];
       const body = service?.data?.body;
       const total = service?.data?.meta?.estimate_sum;
 

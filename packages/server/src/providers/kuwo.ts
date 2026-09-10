@@ -9,7 +9,7 @@ import type {
   Track,
 } from '@fm/shared';
 import { PLATFORMS } from '@fm/shared';
-import { getJson, request, DESKTOP_UA } from '../core/http.js';
+import { getJson, request, probeUrl, DESKTOP_UA } from '../core/http.js';
 import { Errors } from '../core/errors.js';
 import { log } from '../core/logger.js';
 import type { FetchContext, MusicProvider, ResourceRef } from './types.js';
@@ -422,11 +422,22 @@ export const kuwoProvider: MusicProvider = {
         });
 
         const url = res.data?.url;
-        if (url) {
+        // 识别酷我返回的试听片段：
+        // 1. bitrate === 1 是酷我标志性的试听码率
+        // 2. 原曲时长超 45 秒，但接口返回的 duration 明显不足（如只有十几秒试听）
+        const isTrial =
+          res.data?.bitrate === 1 ||
+          (Boolean(res.data?.duration) &&
+            res.data!.duration! > 0 &&
+            (track.durationMs ?? 0) > 45_000 &&
+            res.data!.duration! < 30);
+
+        if (url && !isTrial) {
           return {
             url: url.replace(/^http:/, 'https:'),
             quality: qualityFromBr(br, res.data?.bitrate),
             format: res.data?.format?.toLowerCase() || (br.includes('flac') ? 'flac' : 'mp3'),
+            duration: res.data?.duration,
             headers: HEADERS,
             resolvedBy: `kuwo:mobi(${br})`,
           };
@@ -447,10 +458,23 @@ export const kuwoProvider: MusicProvider = {
       });
       const url = res.text.trim();
       if (/^https?:\/\//.test(url)) {
+        // 如果原曲大于 60 秒，探测该文件大小，若不足 300KB 说明是十几秒的试听片段，直接丢弃
+        let size: number | undefined;
+        if ((track.durationMs ?? 0) > 60_000) {
+          const probe = await probeUrl(url, HEADERS).catch(() => null);
+          if (probe?.size) {
+            size = probe.size;
+            if (size < 300_000) {
+              logger.debug(`${track.title} antiserver 返回的是试听片段（${size}字节），跳过`);
+              return null;
+            }
+          }
+        }
         return {
           url: url.replace(/^http:/, 'https:'),
           quality: '128k',
           format: 'mp3',
+          ...(size ? { size } : {}),
           headers: HEADERS,
           resolvedBy: 'kuwo:anti',
         };
