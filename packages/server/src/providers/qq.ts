@@ -57,10 +57,57 @@ interface QqSong {
   switch?: number;
 }
 
+interface QqDesktopSong {
+  id: number;
+  mid: string;
+  name?: string;
+  title?: string;
+  interval?: number;
+  album?: { id?: number; mid?: string; name?: string; title?: string };
+  singer?: { id?: number; mid?: string; name?: string; title?: string }[];
+  file?: {
+    media_mid?: string;
+    size_128mp3?: number;
+    size_320mp3?: number;
+    size_flac?: number;
+    size_192ogg?: number;
+  };
+  pay?: { pay_play?: number; pay_month?: number; pay_down?: number };
+  action?: { switch?: number; alert?: number };
+}
+
 /** 封面 CDN，180/300/500 三档，取 500 */
 function albumCover(albummid: string | undefined): string | undefined {
   if (!albummid) return undefined;
   return `https://y.qq.com/music/photo_new/T002R500x500M000${albummid}.jpg`;
+}
+
+function normDesktopSong(s: QqDesktopSong): Track {
+  const singers = (s.singer ?? []).map((x) => x.name || x.title).filter((x): x is string => Boolean(x));
+  const vip = s.pay?.pay_play === 1 || s.pay?.pay_month === 1;
+  const albumMid = s.album?.mid;
+  const albumName = s.album?.name || s.album?.title;
+  return {
+    id: s.mid,
+    platform: 'qq',
+    title: s.name || s.title || '未知歌曲',
+    artists: singers.length ? singers : ['未知歌手'],
+    ...(albumName ? { album: albumName } : {}),
+    durationMs: (s.interval ?? 0) * 1000,
+    ...(albumCover(albumMid) ? { cover: albumCover(albumMid)! } : {}),
+    webUrl: `https://y.qq.com/n/ryqq/songDetail/${s.mid}`,
+    vip,
+    unavailable: false,
+    extra: {
+      songid: s.id,
+      mediaMid: s.file?.media_mid ?? s.mid,
+      ...(albumMid ? { albumMid } : {}),
+      size128: s.file?.size_128mp3 ?? 0,
+      size320: s.file?.size_320mp3 ?? 0,
+      sizeflac: s.file?.size_flac ?? 0,
+      sizeogg: s.file?.size_192ogg ?? 0,
+    },
+  };
 }
 
 function normSong(s: QqSong): Track {
@@ -129,120 +176,263 @@ export const qqProvider: MusicProvider = {
   async search(query: SearchQuery, ctx: FetchContext): Promise<SearchResult> {
     const out = emptyResult(query);
 
+    // 优先尝试现代桌面端搜索接口（musicu.fcg：DoSearchForQQMusicDesktop）
+    // 解决旧版 client_search_cp 在云服务器机房 IP 下被 QQ 音乐拦截返回 500 的问题
+    const searchTypeMap: Record<SearchQuery['type'], number> = {
+      track: 0,
+      artist: 1,
+      album: 2,
+      playlist: 3,
+    };
+
+    try {
+      const desktopRes = await getJson<{
+        'music.search.SearchCgiService'?: {
+          code?: number;
+          data?: {
+            meta?: { estimate_sum?: number };
+            body?: {
+              song?: { list?: QqDesktopSong[] };
+              singer?: {
+                list?: {
+                  singerID: number;
+                  singerMID: string;
+                  singerName: string;
+                  singerPic?: string;
+                  albumNum?: number;
+                  songNum?: number;
+                }[];
+              };
+              album?: {
+                list?: {
+                  albumID: number;
+                  albumMID: string;
+                  albumName: string;
+                  albumPic?: string;
+                  publicTime?: string;
+                  singer_list?: { id?: number; mid?: string; name?: string; title?: string }[];
+                  singerName?: string;
+                  song_count?: number;
+                }[];
+              };
+              songlist?: {
+                list?: {
+                  dissid: string | number;
+                  dissname: string;
+                  imgurl?: string;
+                  introduction?: string;
+                  song_count?: number;
+                  creator?: { name?: string };
+                }[];
+              };
+            };
+          };
+        };
+      }>('https://u.y.qq.com/cgi-bin/musicu.fcg', {
+        method: 'POST',
+        headers: {
+          ...HEADERS,
+          'content-type': 'application/json',
+          ...(ctx.cookie ? { cookie: ctx.cookie } : {}),
+        },
+        json: {
+          'music.search.SearchCgiService': {
+            module: 'music.search.SearchCgiService',
+            method: 'DoSearchForQQMusicDesktop',
+            param: {
+              query: query.keyword,
+              search_type: searchTypeMap[query.type],
+              page_num: query.page,
+              num_per_page: query.pageSize,
+            },
+          },
+        },
+        ...(ctx.signal ? { signal: ctx.signal } : {}),
+      });
+
+      const service = desktopRes['music.search.SearchCgiService'];
+      const body = service?.data?.body;
+      const total = service?.data?.meta?.estimate_sum;
+
+      if (query.type === 'track' && body?.song?.list && body.song.list.length > 0) {
+        out.tracks = body.song.list.map(normDesktopSong);
+        out.total = total ?? out.tracks.length;
+        out.hasMore = (query.page - 1) * query.pageSize + query.pageSize < out.total;
+        return out;
+      }
+      if (query.type === 'album' && body?.album?.list && body.album.list.length > 0) {
+        out.albums = body.album.list.map<Album>((a) => ({
+          id: a.albumMID,
+          platform: 'qq',
+          name: a.albumName,
+          artists:
+            a.singer_list?.map((s) => s.name || s.title).filter((x): x is string => Boolean(x)) ??
+            (a.singerName ? [a.singerName] : ['未知歌手']),
+          ...(albumCover(a.albumMID) ? { cover: albumCover(a.albumMID)! } : {}),
+          ...(a.song_count !== undefined ? { trackCount: a.song_count } : {}),
+          ...(a.publicTime ? { publishDate: a.publicTime } : {}),
+          webUrl: `https://y.qq.com/n/ryqq/albumDetail/${a.albumMID}`,
+        }));
+        out.total = total ?? out.albums.length;
+        out.hasMore = (query.page - 1) * query.pageSize + query.pageSize < out.total;
+        return out;
+      }
+      if (query.type === 'artist' && body?.singer?.list && body.singer.list.length > 0) {
+        out.artists = body.singer.list.map<Artist>((s) => ({
+          id: s.singerMID,
+          platform: 'qq',
+          name: s.singerName,
+          ...(s.singerPic ? { avatar: s.singerPic.replace(/^http:/, 'https:') } : {}),
+          ...(s.albumNum !== undefined ? { albumCount: s.albumNum } : {}),
+          ...(s.songNum !== undefined ? { trackCount: s.songNum } : {}),
+          webUrl: `https://y.qq.com/n/ryqq/singer/${s.singerMID}`,
+        }));
+        out.total = total ?? out.artists.length;
+        out.hasMore = (query.page - 1) * query.pageSize + query.pageSize < out.total;
+        return out;
+      }
+      if (query.type === 'playlist' && body?.songlist?.list && body.songlist.list.length > 0) {
+        out.playlists = body.songlist.list.map((p) => ({
+          id: String(p.dissid),
+          platform: 'qq' as const,
+          name: decodeEntities(p.dissname),
+          ...(p.imgurl ? { cover: p.imgurl.replace(/^http:/, 'https:') } : {}),
+          ...(p.creator?.name ? { creator: p.creator.name } : {}),
+          ...(p.song_count !== undefined ? { trackCount: p.song_count } : {}),
+          ...(p.introduction ? { description: decodeEntities(p.introduction) } : {}),
+          webUrl: `https://y.qq.com/n/ryqq/playlist/${p.dissid}`,
+        }));
+        out.total = total ?? out.playlists.length;
+        out.hasMore = (query.page - 1) * query.pageSize + query.pageSize < out.total;
+        return out;
+      }
+    } catch (err) {
+      logger.warn(`desktop search failed, falling back to legacy api:`, err);
+    }
+
     if (query.type === 'playlist') {
+      try {
+        const res = await getJson<{
+          data?: {
+            display_num?: number;
+            list?: {
+              dissid: string | number;
+              dissname: string;
+              imgurl?: string;
+              introduction?: string;
+              song_count?: number;
+              creator?: { name?: string };
+            }[];
+          };
+        }>(`${SOSO}/client_music_search_songlist`, {
+          query: {
+            remoteplace: 'txt.yqq.playlist',
+            page_no: query.page - 1,
+            num_per_page: query.pageSize,
+            query: query.keyword,
+            format: 'json',
+          },
+          headers: HEADERS,
+          ...(ctx.signal ? { signal: ctx.signal } : {}),
+        });
+        out.playlists = (res.data?.list ?? []).map((p) => ({
+          id: String(p.dissid),
+          platform: 'qq' as const,
+          name: decodeEntities(p.dissname),
+          ...(p.imgurl ? { cover: p.imgurl.replace(/^http:/, 'https:') } : {}),
+          ...(p.creator?.name ? { creator: p.creator.name } : {}),
+          ...(p.song_count !== undefined ? { trackCount: p.song_count } : {}),
+          ...(p.introduction ? { description: decodeEntities(p.introduction) } : {}),
+          webUrl: `https://y.qq.com/n/ryqq/playlist/${p.dissid}`,
+        }));
+        out.total = res.data?.display_num ?? out.playlists.length;
+        out.hasMore = (query.page - 1) * query.pageSize + query.pageSize < out.total;
+        return out;
+      } catch (err) {
+        logger.warn(`legacy playlist search failed:`, err);
+        return out;
+      }
+    }
+
+    try {
+      const t = query.type === 'track' ? 0 : query.type === 'album' ? 8 : 9;
       const res = await getJson<{
         data?: {
-          display_num?: number;
-          list?: {
-            dissid: string | number;
-            dissname: string;
-            imgurl?: string;
-            introduction?: string;
-            song_count?: number;
-            creator?: { name?: string };
-          }[];
+          song?: { list?: QqSong[]; totalnum?: number };
+          album?: {
+            list?: {
+              albumID: number;
+              albumMID: string;
+              albumName: string;
+              albumPic?: string;
+              publicTime?: string;
+              singer_list?: QqSinger[];
+              singerName?: string;
+              song_count?: number;
+            }[];
+            totalnum?: number;
+          };
+          singer?: {
+            list?: {
+              singerID: number;
+              singerMID: string;
+              singerName: string;
+              singerPic?: string;
+              albumNum?: number;
+              songNum?: number;
+            }[];
+            totalnum?: number;
+          };
         };
-      }>(`${SOSO}/client_music_search_songlist`, {
+        // t=8 / t=9 时 totalnum 挂在各自节点上
+      }>(`${SOSO}/client_search_cp`, {
         query: {
-          remoteplace: 'txt.yqq.playlist',
-          page_no: query.page - 1,
-          num_per_page: query.pageSize,
-          query: query.keyword,
+          p: query.page,
+          n: query.pageSize,
+          w: query.keyword,
           format: 'json',
+          t,
+          aggr: 1,
+          cr: 1,
+          lossless: 0,
+          new_json: 0,
         },
         headers: HEADERS,
         ...(ctx.signal ? { signal: ctx.signal } : {}),
       });
-      out.playlists = (res.data?.list ?? []).map((p) => ({
-        id: String(p.dissid),
-        platform: 'qq' as const,
-        name: decodeEntities(p.dissname),
-        ...(p.imgurl ? { cover: p.imgurl.replace(/^http:/, 'https:') } : {}),
-        ...(p.creator?.name ? { creator: p.creator.name } : {}),
-        ...(p.song_count !== undefined ? { trackCount: p.song_count } : {}),
-        ...(p.introduction ? { description: decodeEntities(p.introduction) } : {}),
-        webUrl: `https://y.qq.com/n/ryqq/playlist/${p.dissid}`,
-      }));
-      out.total = res.data?.display_num ?? out.playlists.length;
+
+      if (query.type === 'track') {
+        out.tracks = (res.data?.song?.list ?? []).map(normSong);
+        out.total = res.data?.song?.totalnum ?? out.tracks.length;
+      } else if (query.type === 'album') {
+        out.albums = (res.data?.album?.list ?? []).map<Album>((a) => ({
+          id: a.albumMID,
+          platform: 'qq',
+          name: a.albumName,
+          artists: a.singer_list?.map((s) => s.name) ?? (a.singerName ? [a.singerName] : ['未知歌手']),
+          ...(albumCover(a.albumMID) ? { cover: albumCover(a.albumMID)! } : {}),
+          ...(a.song_count !== undefined ? { trackCount: a.song_count } : {}),
+          ...(a.publicTime ? { publishDate: a.publicTime } : {}),
+          webUrl: `https://y.qq.com/n/ryqq/albumDetail/${a.albumMID}`,
+        }));
+        out.total = res.data?.album?.totalnum ?? out.albums.length;
+      } else {
+        out.artists = (res.data?.singer?.list ?? []).map<Artist>((s) => ({
+          id: s.singerMID,
+          platform: 'qq',
+          name: s.singerName,
+          ...(s.singerPic ? { avatar: s.singerPic.replace(/^http:/, 'https:') } : {}),
+          ...(s.albumNum !== undefined ? { albumCount: s.albumNum } : {}),
+          ...(s.songNum !== undefined ? { trackCount: s.songNum } : {}),
+          webUrl: `https://y.qq.com/n/ryqq/singer/${s.singerMID}`,
+        }));
+        out.total = res.data?.singer?.totalnum ?? out.artists.length;
+      }
+
       out.hasMore = (query.page - 1) * query.pageSize + query.pageSize < out.total;
-      return out;
+    } catch (err) {
+      logger.warn(`legacy search_cp failed:`, err);
     }
-
-    const t = query.type === 'track' ? 0 : query.type === 'album' ? 8 : 9;
-    const res = await getJson<{
-      data?: {
-        song?: { list?: QqSong[]; totalnum?: number };
-        album?: {
-          list?: {
-            albumID: number;
-            albumMID: string;
-            albumName: string;
-            albumPic?: string;
-            publicTime?: string;
-            singer_list?: QqSinger[];
-            singerName?: string;
-            song_count?: number;
-          }[];
-          totalnum?: number;
-        };
-        singer?: {
-          list?: {
-            singerID: number;
-            singerMID: string;
-            singerName: string;
-            singerPic?: string;
-            albumNum?: number;
-            songNum?: number;
-          }[];
-          totalnum?: number;
-        };
-      };
-      // t=8 / t=9 时 totalnum 挂在各自节点上
-    }>(`${SOSO}/client_search_cp`, {
-      query: {
-        p: query.page,
-        n: query.pageSize,
-        w: query.keyword,
-        format: 'json',
-        t,
-        aggr: 1,
-        cr: 1,
-        lossless: 0,
-        new_json: 0,
-      },
-      headers: HEADERS,
-      ...(ctx.signal ? { signal: ctx.signal } : {}),
-    });
-
-    if (query.type === 'track') {
-      out.tracks = (res.data?.song?.list ?? []).map(normSong);
-      out.total = res.data?.song?.totalnum ?? out.tracks.length;
-    } else if (query.type === 'album') {
-      out.albums = (res.data?.album?.list ?? []).map<Album>((a) => ({
-        id: a.albumMID,
-        platform: 'qq',
-        name: a.albumName,
-        artists: a.singer_list?.map((s) => s.name) ?? (a.singerName ? [a.singerName] : ['未知歌手']),
-        ...(albumCover(a.albumMID) ? { cover: albumCover(a.albumMID)! } : {}),
-        ...(a.song_count !== undefined ? { trackCount: a.song_count } : {}),
-        ...(a.publicTime ? { publishDate: a.publicTime } : {}),
-        webUrl: `https://y.qq.com/n/ryqq/albumDetail/${a.albumMID}`,
-      }));
-      out.total = res.data?.album?.totalnum ?? out.albums.length;
-    } else {
-      out.artists = (res.data?.singer?.list ?? []).map<Artist>((s) => ({
-        id: s.singerMID,
-        platform: 'qq',
-        name: s.singerName,
-        ...(s.singerPic ? { avatar: s.singerPic.replace(/^http:/, 'https:') } : {}),
-        ...(s.albumNum !== undefined ? { albumCount: s.albumNum } : {}),
-        ...(s.songNum !== undefined ? { trackCount: s.songNum } : {}),
-        webUrl: `https://y.qq.com/n/ryqq/singer/${s.singerMID}`,
-      }));
-      out.total = res.data?.singer?.totalnum ?? out.artists.length;
-    }
-
-    out.hasMore = (query.page - 1) * query.pageSize + query.pageSize < out.total;
     return out;
   },
 
