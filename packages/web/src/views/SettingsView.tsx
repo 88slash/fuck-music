@@ -614,6 +614,36 @@ function PluginSection(): React.ReactElement {
     void load();
   }, []);
 
+  const [testingAll, setTestingAll] = useState(false);
+
+  const testAll = async (): Promise<void> => {
+    const targets = plugins.filter((p) => p.enabled);
+    if (!targets.length) {
+      toast.info('当前没有启用的音源插件');
+      return;
+    }
+    setTestingAll(true);
+    let okCount = 0;
+    try {
+      await Promise.all(
+        targets.map(async (p) => {
+          try {
+            const res = await api.testPlugin(p.id);
+            if (res.ok) okCount++;
+          } catch {
+            // ignore
+          }
+        }),
+      );
+      await load();
+      toast.ok('一键检测完成', `共 ${targets.length} 个已启用音源，${okCount} 个连通可用`);
+    } catch {
+      toast.error('检测失败');
+    } finally {
+      setTestingAll(false);
+    }
+  };
+
   const test = async (id: string): Promise<void> => {
     setTesting(id);
     try {
@@ -667,6 +697,18 @@ function PluginSection(): React.ReactElement {
           hint="内置解析拿不到音源时会走这里。原生兼容洛雪音乐（LX Music）自定义源脚本，支持在线一键导入或手动添加。"
         action={
           <div className="flex items-center gap-1.5">
+            {plugins.length > 0 ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                loading={testingAll}
+                onClick={() => void testAll()}
+                title="一键检测所有启用的音源插件连通性"
+              >
+                <IconRefresh size={13} className={testingAll ? 'animate-spin' : ''} />
+                <span>一键检测</span>
+              </Button>
+            ) : null}
             <Button
               size="sm"
               onClick={() => setImportUrlOpen(true)}

@@ -293,7 +293,6 @@ export async function resolveViaPlugins(
     .sort((a, b) => a.priority - b.priority);
 
   for (const plugin of enabled) {
-    const t0 = Date.now();
     try {
       const src = plugin.kind === 'http'
         ? await runHttpPlugin(plugin, track, quality, signal)
@@ -311,33 +310,14 @@ export async function resolveViaPlugins(
 
         if (probe && probe.status >= 400) {
           logger.warn(`插件「${plugin.name}」返回的直链不可用 (HTTP ${probe.status})，跳过该插件`);
-          setPluginHealth(plugin.id, {
-            ok: false,
-            checkedAt: Date.now(),
-            latencyMs: Date.now() - t0,
-            message: `音频直链返回 HTTP ${probe.status}`,
-          });
           continue;
         }
 
-        setPluginHealth(plugin.id, { ok: true, checkedAt: Date.now(), latencyMs: Date.now() - t0 });
         return src;
       }
-      setPluginHealth(plugin.id, {
-        ok: false,
-        checkedAt: Date.now(),
-        latencyMs: Date.now() - t0,
-        message: '返回里没有可用的音频地址',
-      });
     } catch (err) {
       const message = (err as Error).message.slice(0, 200);
-      logger.debug(`插件「${plugin.name}」失败：${message}`);
-      setPluginHealth(plugin.id, {
-        ok: false,
-        checkedAt: Date.now(),
-        latencyMs: Date.now() - t0,
-        message,
-      });
+      logger.debug(`插件「${plugin.name}」未命中或跳过：${message}`);
     }
   }
   return null;
