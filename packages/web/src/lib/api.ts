@@ -135,7 +135,10 @@ export const api = {
   ) => call<SearchResult>('GET', `/api/search${qs(params)}`, undefined, signal),
 
   lyrics: (platform: PlatformId, id: string, title?: string, artist?: string, localPath?: string) =>
-    call<{ lyrics: string | null }>('GET', `/api/lyrics${qs({ platform, id, title, artist, localPath })}`),
+    call<{ lyrics: string | null; tlyrics?: string | null; rlyrics?: string | null }>(
+      'GET',
+      `/api/lyrics${qs({ platform, id, title, artist, localPath })}`,
+    ),
 
   /* ---------------- 导入 ---------------- */
 

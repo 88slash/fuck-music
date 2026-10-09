@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import type { Track } from '@fm/shared';
 import { PLATFORMS, formatDuration, trackKey, artistsToString } from '@fm/shared';
 import { usePlayer, type PlayMode } from '../lib/player-context.tsx';
-import { parseLrc, findActiveLyricIndex, type LyricLine } from '../lib/lrc.ts';
+import { buildBilingualLyrics, findActiveLyricIndex, type LyricLine } from '../lib/lrc.ts';
 import { api } from '../lib/api.ts';
 import { IconButton, Tag, cx, useToast } from './base.tsx';
 import {
@@ -20,6 +20,8 @@ import {
   IconMusic,
   IconChevronDown,
   IconSpinner,
+  IconMaximize,
+  IconMinimize,
 } from './icons.tsx';
 import { PlaylistDrawer } from './PlayerBar.tsx';
 
@@ -71,16 +73,100 @@ export function FullscreenPlayer({
   const [loadingLyrics, setLoadingLyrics] = useState(false);
   const [lyricsError, setLyricsError] = useState<string | null>(null);
 
+  // 双语与音译显示控制（持久化到 localStorage）
+  const [showTranslation, setShowTranslation] = useState<boolean>(() => {
+    try {
+      const stored = localStorage.getItem('fm_lyrics_show_translation');
+      return stored === null ? true : stored === 'true';
+    } catch {
+      return true;
+    }
+  });
+  const [showRoman, setShowRoman] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('fm_lyrics_show_roman') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [hasTranslation, setHasTranslation] = useState(false);
+  const [hasRoman, setHasRoman] = useState(false);
+
+  const toggleTranslation = useCallback(() => {
+    setShowTranslation((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('fm_lyrics_show_translation', String(next));
+      } catch {}
+      return next;
+    });
+  }, []);
+
+  const toggleRoman = useCallback(() => {
+    setShowRoman((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('fm_lyrics_show_roman', String(next));
+      } catch {}
+      return next;
+    });
+  }, []);
+
   const isUserScrollingRef = useRef(false);
   const scrollTimerRef = useRef<number | null>(null);
   const lyricContainerRef = useRef<HTMLDivElement>(null);
   const lineRefs = useRef<(HTMLDivElement | null)[]>([]);
 
-  // 快捷键监听：Escape 退出，空格播放/暂停
+  // 浏览器原生全屏状态与控制
+  const [isFullscreen, setIsFullscreen] = useState(
+    () => typeof document !== 'undefined' && Boolean(document.fullscreenElement),
+  );
+
+  useEffect(() => {
+    const handleFullscreenChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', handleFullscreenChange);
+      document.removeEventListener('webkitfullscreenchange', handleFullscreenChange);
+    };
+  }, []);
+
+  const toggleFullscreen = useCallback(async () => {
+    try {
+      if (!document.fullscreenElement) {
+        if (document.documentElement.requestFullscreen) {
+          await document.documentElement.requestFullscreen();
+        } else if ((document.documentElement as any).webkitRequestFullscreen) {
+          await (document.documentElement as any).webkitRequestFullscreen();
+        }
+      } else {
+        if (document.exitFullscreen) {
+          await document.exitFullscreen();
+        } else if ((document as any).webkitExitFullscreen) {
+          await (document as any).webkitExitFullscreen();
+        }
+      }
+    } catch (err) {
+      console.warn('全屏切换失败', err);
+    }
+  }, []);
+
+  // 快捷键监听：Escape 退出（优先退出全屏），空格播放/暂停
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === 'Escape') {
+        if (document.fullscreenElement) {
+          if (document.exitFullscreen) {
+            void document.exitFullscreen();
+          } else if ((document as any).webkitExitFullscreen) {
+            void (document as any).webkitExitFullscreen();
+          }
+          return;
+        }
         onClose();
       } else if (e.code === 'Space') {
         const target = e.target as HTMLElement | null;
@@ -111,15 +197,21 @@ export function FullscreenPlayer({
       .then((res) => {
         if (!alive) return;
         if (res.lyrics) {
-          const parsed = parseLrc(res.lyrics);
-          setLyrics(parsed);
+          const result = buildBilingualLyrics(res.lyrics, res.tlyrics, res.rlyrics);
+          setLyrics(result.lines);
+          setHasTranslation(result.hasTranslation);
+          setHasRoman(result.hasRoman);
         } else {
           setLyrics([]);
+          setHasTranslation(false);
+          setHasRoman(false);
         }
       })
       .catch((err) => {
         if (!alive) return;
         setLyrics([]);
+        setHasTranslation(false);
+        setHasRoman(false);
         setLyricsError(err instanceof Error ? err.message : '未能获取歌词');
       })
       .finally(() => {
@@ -260,6 +352,14 @@ export function FullscreenPlayer({
               {meta.name}
             </Tag>
           ) : null}
+          <IconButton
+            size="sm"
+            label={isFullscreen ? '退出浏览器全屏' : '浏览器全屏'}
+            onClick={() => void toggleFullscreen()}
+            className="text-white/70 hover:text-white"
+          >
+            {isFullscreen ? <IconMinimize size={18} /> : <IconMaximize size={18} />}
+          </IconButton>
           <IconButton size="sm" label="收起播放器" onClick={onClose} className="text-white/70 hover:text-white">
             <IconChevronDown size={20} />
           </IconButton>
@@ -321,8 +421,47 @@ export function FullscreenPlayer({
         </section>
 
         {/* 右栏：Apple Music 同步动态滚动歌词 */}
-        <section
-          className="relative flex min-h-0 flex-1 flex-col w-full h-full max-h-[300px] sm:max-h-[440px] lg:max-h-[600px] overflow-hidden"
+        <div className="relative flex min-h-0 flex-1 flex-col w-full h-full max-h-[300px] sm:max-h-[440px] lg:max-h-[600px] overflow-hidden justify-center">
+          {/* 歌词双语与音译切换浮动小胶囊 */}
+          {(hasTranslation || hasRoman) ? (
+            <div className="absolute top-2 right-2 sm:right-6 z-20 flex items-center gap-1 p-1 rounded-full bg-black/50 backdrop-blur-2xl border border-white/15 shadow-2xl select-none animate-fade-in">
+              {hasTranslation ? (
+                <button
+                  type="button"
+                  onClick={toggleTranslation}
+                  className={cx(
+                    'flex h-7 min-w-[34px] px-2.5 items-center justify-center rounded-full text-[12px] font-bold tracking-tight transition-all duration-200 cursor-pointer active:scale-95',
+                    showTranslation
+                      ? 'bg-white shadow-[0_2px_8px_rgba(0,0,0,0.35)]'
+                      : 'text-white/60 hover:text-white hover:bg-white/10',
+                  )}
+                  style={showTranslation ? { color: '#09090b', backgroundColor: '#ffffff' } : undefined}
+                  title={showTranslation ? '翻译已开启（点击隐藏翻译）' : '点击显示中文翻译'}
+                >
+                  <span className="leading-none select-none">译</span>
+                </button>
+              ) : null}
+              {hasRoman ? (
+                <button
+                  type="button"
+                  onClick={toggleRoman}
+                  className={cx(
+                    'flex h-7 min-w-[34px] px-2.5 items-center justify-center rounded-full text-[12px] font-bold tracking-tight transition-all duration-200 cursor-pointer active:scale-95',
+                    showRoman
+                      ? 'bg-white shadow-[0_2px_8px_rgba(0,0,0,0.35)]'
+                      : 'text-white/60 hover:text-white hover:bg-white/10',
+                  )}
+                  style={showRoman ? { color: '#09090b', backgroundColor: '#ffffff' } : undefined}
+                  title={showRoman ? '音译已开启（点击隐藏音译）' : '点击显示音译/罗马音'}
+                >
+                  <span className="leading-none select-none">音</span>
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+
+          <section
+            className="size-full overflow-hidden"
           style={{
             maskImage: 'linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 1) 8%, rgba(0, 0, 1) 92%, transparent 100%)',
             WebkitMaskImage: 'linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 1) 8%, rgba(0, 0, 0, 1) 92%, transparent 100%)',
@@ -362,21 +501,66 @@ export function FullscreenPlayer({
                     }}
                     onClick={() => seek(line.time)}
                     className={cx(
-                      'cursor-pointer transition-all duration-300 transform select-none rounded-xl px-2 py-1',
+                      'cursor-pointer transition-all duration-300 transform select-none rounded-2xl px-3 py-1.5',
                       isActive
-                        ? 'text-[20px] sm:text-[28px] lg:text-[33px] font-black text-white scale-[1.03] origin-center lg:origin-left drop-shadow-[0_4px_16px_rgba(255,255,255,0.25)] opacity-100'
+                        ? 'scale-[1.02] origin-center lg:origin-left drop-shadow-[0_4px_16px_rgba(255,255,255,0.25)]'
                         : isPassed
-                          ? 'text-[15px] sm:text-[21px] lg:text-[24px] font-semibold text-white/30 hover:text-white/70 hover:opacity-80 scale-100'
-                          : 'text-[15px] sm:text-[21px] lg:text-[24px] font-semibold text-white/45 hover:text-white/80 hover:opacity-90 scale-100',
+                          ? 'hover:text-white/70 hover:opacity-80 scale-100'
+                          : 'hover:text-white/80 hover:opacity-90 scale-100',
                     )}
                   >
-                    {line.text || '···'}
+                    {/* 主歌词行（英文等原文） */}
+                    <div
+                      className={cx(
+                        'transition-all duration-300 font-black tracking-tight leading-tight',
+                        isActive
+                          ? 'text-[20px] sm:text-[27px] lg:text-[32px] text-white opacity-100'
+                          : isPassed
+                            ? 'text-[15px] sm:text-[20px] lg:text-[23px] text-white/30 font-semibold'
+                            : 'text-[15px] sm:text-[20px] lg:text-[23px] text-white/45 font-semibold',
+                      )}
+                    >
+                      {line.text || '···'}
+                    </div>
+
+                    {/* 音译歌词行 */}
+                    {showRoman && line.roman ? (
+                      <div
+                        className={cx(
+                          'mt-1 font-medium tracking-wide transition-all duration-300 leading-snug',
+                          isActive
+                            ? 'text-[12px] sm:text-[15px] lg:text-[17px] text-white/75 font-semibold'
+                            : isPassed
+                              ? 'text-[11px] sm:text-[13px] lg:text-[15px] text-white/25'
+                              : 'text-[11px] sm:text-[13px] lg:text-[15px] text-white/35',
+                        )}
+                      >
+                        {line.roman}
+                      </div>
+                    ) : null}
+
+                    {/* 翻译歌词行 */}
+                    {showTranslation && line.translation ? (
+                      <div
+                        className={cx(
+                          'mt-1.5 font-medium transition-all duration-300 leading-snug',
+                          isActive
+                            ? 'text-[13.5px] sm:text-[17px] lg:text-[20px] text-white/85 font-semibold'
+                            : isPassed
+                              ? 'text-[12px] sm:text-[15px] lg:text-[17px] text-white/30'
+                              : 'text-[12px] sm:text-[15px] lg:text-[17px] text-white/40',
+                        )}
+                      >
+                        {line.translation}
+                      </div>
+                    ) : null}
                   </div>
                 );
               })
             )}
           </div>
         </section>
+      </div>
       </main>
 
       {/* 4. 底部播放控制条 */}
@@ -549,6 +733,16 @@ export function FullscreenPlayer({
                 <IconListMusic size={16} />
                 <span className="tnum text-[11.5px] font-bold">{queue.length}</span>
               </button>
+
+              {/* 浏览器全屏 */}
+              <IconButton
+                size="sm"
+                label={isFullscreen ? '退出浏览器全屏' : '浏览器全屏'}
+                onClick={() => void toggleFullscreen()}
+                className="text-white/70 hover:text-white"
+              >
+                {isFullscreen ? <IconMinimize size={18} /> : <IconMaximize size={18} />}
+              </IconButton>
             </div>
           </div>
         </div>

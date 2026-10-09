@@ -6,6 +6,8 @@ export interface LyricLine {
   id: string;
   time: number; // 秒数（包含小数毫秒，如 12.34）
   text: string; // 歌词内容
+  translation?: string; // 翻译内容
+  roman?: string; // 音译/罗马音内容
 }
 
 const TIME_REGEX = /\[(\d{1,3}):(\d{2})(?:\.(\d{1,3}))?\]/g;
@@ -70,6 +72,93 @@ export function parseLrc(lrcText: string): LyricLine[] {
   return uniqueLines;
 }
 
+/** 在时间序列中查找指定时间戳最接近的行文本 */
+function findClosestLine(targetTime: number, candidates: LyricLine[], tolerance = 0.8): string | undefined {
+  if (candidates.length === 0) return undefined;
+  let bestDiff = Infinity;
+  let bestText: string | undefined;
+  for (let i = 0; i < candidates.length; i++) {
+    const item = candidates[i]!;
+    const diff = Math.abs(item.time - targetTime);
+    if (diff <= tolerance && diff < bestDiff && item.text) {
+      bestDiff = diff;
+      bestText = item.text;
+    }
+    if (item.time > targetTime + tolerance) break;
+  }
+  return bestText;
+}
+
+export interface BilingualLyricsResult {
+  lines: LyricLine[];
+  hasTranslation: boolean;
+  hasRoman: boolean;
+}
+
+/**
+ * 将原歌词、翻译歌词和音译歌词合并为结构化双语歌词行列表
+ */
+export function buildBilingualLyrics(
+  lrcText: string,
+  tlyricText?: string | null,
+  rlyricText?: string | null,
+): BilingualLyricsResult {
+  const mainLines = parseLrc(lrcText);
+  if (mainLines.length === 0) {
+    return { lines: [], hasTranslation: false, hasRoman: false };
+  }
+
+  // 1. 优先使用独立翻译歌词
+  if (tlyricText?.trim()) {
+    const transLines = parseLrc(tlyricText);
+    for (const mLine of mainLines) {
+      const trans = findClosestLine(mLine.time, transLines, 0.8);
+      if (trans && trans !== mLine.text) {
+        mLine.translation = trans;
+      }
+    }
+  }
+
+  // 2. 匹配独立音译歌词
+  if (rlyricText?.trim()) {
+    const romaLines = parseLrc(rlyricText);
+    for (const mLine of mainLines) {
+      const roma = findClosestLine(mLine.time, romaLines, 0.8);
+      if (roma && roma !== mLine.text) {
+        mLine.roman = roma;
+      }
+    }
+  }
+
+  // 3. 本地/单文件自带双语兜底：若没有独立翻译，检查相邻行是否为双语交替
+  let lines = mainLines;
+  const hasTransFromApi = mainLines.some((l) => Boolean(l.translation));
+  if (!hasTransFromApi && !tlyricText) {
+    const collapsed: LyricLine[] = [];
+    for (let i = 0; i < mainLines.length; i++) {
+      const cur = mainLines[i]!;
+      const prev = collapsed[collapsed.length - 1];
+      if (prev && Math.abs(cur.time - prev.time) < 0.08 && cur.text !== prev.text && !prev.translation) {
+        prev.translation = cur.text;
+      } else {
+        collapsed.push(cur);
+      }
+    }
+    if (collapsed.some((l) => Boolean(l.translation))) {
+      lines = collapsed;
+    }
+  }
+
+  const hasTranslation = lines.some((l) => Boolean(l.translation));
+  const hasRoman = lines.some((l) => Boolean(l.roman));
+
+  return {
+    lines,
+    hasTranslation,
+    hasRoman,
+  };
+}
+
 /**
  * 根据当前播放秒数，二分查找最匹配的高亮歌词索引
  */
@@ -94,3 +183,4 @@ export function findActiveLyricIndex(lines: LyricLine[], currentTime: number): n
 
   return result;
 }
+

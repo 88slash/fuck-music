@@ -300,6 +300,56 @@ async function runScriptPlugin(
  * 调度
  * ------------------------------------------------------------------ */
 
+/**
+ * 校验音频源是否为短试听片段、占位音频或失效坏链
+ */
+export function isTrialOrInvalidAudio(
+  src: AudioSource,
+  track: Track,
+  options?: { size?: number },
+): boolean {
+  if (!src.url) return true;
+  const url = src.url.toLowerCase();
+
+  // 1. 过滤第三方音源在失败时返回的语音提示占位地址或参数未解析的坏链接
+  if (
+    url.includes('panspace.kuwo.cn') ||
+    url.includes('trial-fail') ||
+    url.includes('audio-fail') ||
+    url.includes('level=undefined') ||
+    url.includes('quality=undefined')
+  ) {
+    return true;
+  }
+
+  const trackDurationMs = track.durationMs ?? 0;
+  const size = options?.size ?? src.size;
+
+  // 2. 过滤显式标记的短时长试听片段（原曲大于 45 秒，但音频时长 <= 45 秒或严重缩水）
+  if (src.duration && src.duration > 0 && trackDurationMs > 45_000) {
+    if (src.duration <= 45 || (src.duration < (trackDurationMs / 1000) * 0.4 && src.duration < 90)) {
+      return true;
+    }
+  }
+
+  // 3. 过滤文件大小明显异常的试听片段（按整曲等效平均码率计算）
+  if (size && size > 0 && trackDurationMs > 45_000) {
+    const trackSec = trackDurationMs / 1000;
+    // 等效码率 (kbps) = size(bytes) * 8 / seconds / 1000
+    const apparentKbps = (size * 8) / (trackSec * 1000);
+    // 正常音乐即使是 64k 音质也有 ~64kbps，30 秒试听（约 480KB）对长歌曲而言等效码率极低
+    if (apparentKbps < 48) {
+      return true;
+    }
+    // 原曲大于 60 秒，但总文件大小不足 600KB
+    if (trackDurationMs > 60_000 && size < 600_000) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 async function runSinglePlugin(
   plugin: SourcePlugin,
   track: Track,
@@ -328,10 +378,26 @@ async function runSinglePlugin(
         signal: ctrl.signal,
       }).catch(() => null);
 
-      if (probe && probe.status >= 400) {
-        logger.warn(`插件「${plugin.name}」返回的直链不可用 (HTTP ${probe.status})，跳过该插件`);
+      if (probe) {
+        if (probe.status >= 400) {
+          logger.warn(`插件「${plugin.name}」返回的直链不可用 (HTTP ${probe.status})，跳过该插件`);
+          return null;
+        }
+        const range = probe.headers['content-range'];
+        const total = range ? Number(/\/(\d+)$/.exec(range)?.[1]) : Number(probe.headers['content-length']);
+        if (Number.isFinite(total) && total > 0) {
+          src.size = total;
+        }
+      }
+
+      // 如果探活发现是试听片段或死链，立即跳过该插件，让阶梯竞速中的后续插件继续跑
+      if (isTrialOrInvalidAudio(src, track)) {
+        logger.warn(
+          `插件「${plugin.name}」返回的音频为试听片段或劣质占位音频 (size: ${src.size ?? '未知'}, duration: ${src.duration ?? '未知'})，跳过该插件`,
+        );
         return null;
       }
+
       return src;
     }
     return null;

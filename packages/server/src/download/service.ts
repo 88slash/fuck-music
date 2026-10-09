@@ -437,7 +437,8 @@ async function fetchLyrics(original: Track, sourceTrack: Track, signal: AbortSig
     const provider = tryGetProvider(t.platform);
     if (!provider?.getLyrics) continue;
     try {
-      const lrc = await provider.getLyrics(t, contextFor(t.platform, signal));
+      const raw = await provider.getLyrics(t, contextFor(t.platform, signal));
+      const lrc = typeof raw === 'string' ? raw : raw?.lyrics ?? null;
       if (lrc?.trim()) return lrc;
     } catch {
       /* 歌词拿不到无所谓 */

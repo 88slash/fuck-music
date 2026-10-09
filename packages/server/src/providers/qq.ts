@@ -13,7 +13,7 @@ import { PLATFORMS } from '@fm/shared';
 import { getJson, probeUrl, DESKTOP_UA } from '../core/http.js';
 import { Errors } from '../core/errors.js';
 import { log } from '../core/logger.js';
-import type { FetchContext, MusicProvider, ResourceRef } from './types.js';
+import type { FetchContext, LyricsData, MusicProvider, ResourceRef } from './types.js';
 import { emptyResult } from './types.js';
 
 const logger = log.child('qq');
@@ -635,8 +635,8 @@ export const qqProvider: MusicProvider = {
     return null;
   },
 
-  async getLyrics(track: Track, ctx: FetchContext): Promise<string | null> {
-    const res = await getJson<{ lyric?: string; retcode?: number }>(
+  async getLyrics(track: Track, ctx: FetchContext): Promise<LyricsData | null> {
+    const res = await getJson<{ lyric?: string; trans?: string; roma?: string; retcode?: number }>(
       'https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg',
       {
         query: {
@@ -650,9 +650,14 @@ export const qqProvider: MusicProvider = {
         headers: { ...HEADERS, referer: 'https://y.qq.com/portal/player.html' },
         ...(ctx.signal ? { signal: ctx.signal } : {}),
       },
-    ).catch(() => ({}) as { lyric?: string });
-    const lrc = res.lyric ? decodeEntities(res.lyric).trim() : '';
-    return lrc || null;
+    ).catch(() => ({}) as { lyric?: string; trans?: string; roma?: string });
+
+    const lrc = res.lyric ? decodeEntities(res.lyric).trim() : null;
+    const trans = res.trans ? decodeEntities(res.trans).trim() : null;
+    const roma = res.roma ? decodeEntities(res.roma).trim() : null;
+
+    if (!lrc && !trans && !roma) return null;
+    return { lyrics: lrc, tlyrics: trans, rlyrics: roma };
   },
 
   parseUrl(url: string): ResourceRef | null {

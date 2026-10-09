@@ -39,6 +39,15 @@ export const QUALITY_TO_LX: Record<Quality, string> = {
   hires: 'flac24bit',
 };
 
+/** 洛雪音质降级候选序列 */
+export const LX_QUALITY_FALLBACKS: Record<Quality, string[]> = {
+  hires: ['flac24bit', 'flac', '320k', '128k'],
+  flac: ['flac', '320k', '128k'],
+  '320k': ['320k', '192k', '128k'],
+  '192k': ['192k', '128k'],
+  '128k': ['128k'],
+};
+
 /**
  * 判断是否为洛雪规范的自定义源脚本
  */
@@ -331,62 +340,78 @@ export async function runLxSourcePlugin(
     return null;
   }
 
-  // 构建请求载荷
-  const lxQuality = QUALITY_TO_LX[quality] ?? '320k';
+  // 候选音质序列（如脚本未声明或不支持 hires/flac24bit 时回退到 flac/320k）
+  const candidateQualities = LX_QUALITY_FALLBACKS[quality] ?? ['320k', '128k'];
+  const supported = (initedSources as any)?.[lxSource]?.qualitys;
+  let targetQualities = candidateQualities;
+  if (Array.isArray(supported) && supported.length > 0) {
+    const matched = candidateQualities.filter((q) => supported.includes(q));
+    if (matched.length > 0) {
+      targetQualities = matched;
+    }
+  }
+
   const musicInfo = buildMusicInfo(track);
 
-  const requestPayload = {
-    action: 'musicUrl',
-    source: lxSource,
-    info: {
-      type: lxQuality,
-      quality: lxQuality,
-      musicInfo,
-    },
-  };
-
-  try {
-    const p = requestHandler(requestPayload);
-    const result = await Promise.race([
-      Promise.resolve(p),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('请求音频地址超时')), 6_000)),
-    ]);
-
-    if (!result) return null;
-
-    let audioUrl = '';
-    let resHeaders: Record<string, string> | undefined;
-
-    if (typeof result === 'string') {
-      audioUrl = result.trim();
-    } else if (typeof result === 'object' && result !== null) {
-      const obj = result as Record<string, any>;
-      if (typeof obj.url === 'string') audioUrl = obj.url.trim();
-      if (obj.headers && typeof obj.headers === 'object') {
-        resHeaders = obj.headers as Record<string, string>;
-      }
-    }
-
-    if (!audioUrl || !/^https?:\/\//i.test(audioUrl)) {
-      logger.debug(`洛雪脚本「${plugin.name}」未返回合法的 HTTP 地址`);
-      return null;
-    }
-
-    // 拦截已知的第三方占位/试听假音源，防止截断跨平台匹配
-    if (audioUrl.includes('panspace.kuwo.cn') || audioUrl.includes('trial-fail')) {
-      logger.warn(`洛雪脚本「${plugin.name}」返回了占位试听/提示音频 (${audioUrl})，直接丢弃`);
-      return null;
-    }
-
-    return {
-      url: audioUrl,
-      quality,
-      format: guessExtension(audioUrl),
-      ...(resHeaders ? { headers: resHeaders } : {}),
-      resolvedBy: `plugin:${plugin.name}[lx]`,
+  for (const lxQuality of targetQualities) {
+    const requestPayload = {
+      action: 'musicUrl',
+      source: lxSource,
+      info: {
+        type: lxQuality,
+        quality: lxQuality,
+        musicInfo,
+      },
     };
-  } catch (err) {
-    logger.debug(`洛雪脚本「${plugin.name}」解析异常: ${(err as Error).message}`);
-    return null;
+
+    try {
+      const p = requestHandler(requestPayload);
+      const result = await Promise.race([
+        Promise.resolve(p),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('请求音频地址超时')), 6_000)),
+      ]);
+
+      if (!result) continue;
+
+      let audioUrl = '';
+      let resHeaders: Record<string, string> | undefined;
+
+      if (typeof result === 'string') {
+        audioUrl = result.trim();
+      } else if (typeof result === 'object' && result !== null) {
+        const obj = result as Record<string, any>;
+        if (typeof obj.url === 'string') audioUrl = obj.url.trim();
+        if (obj.headers && typeof obj.headers === 'object') {
+          resHeaders = obj.headers as Record<string, string>;
+        }
+      }
+
+      if (!audioUrl || !/^https?:\/\//i.test(audioUrl)) {
+        continue;
+      }
+
+      // 拦截已知的第三方占位/试听假音源及参数未解析错误（如 level=undefined）
+      if (
+        audioUrl.includes('level=undefined') ||
+        audioUrl.includes('quality=undefined') ||
+        audioUrl.includes('panspace.kuwo.cn') ||
+        audioUrl.includes('trial-fail')
+      ) {
+        logger.debug(`洛雪脚本「${plugin.name}」音质「${lxQuality}」返回异常/占位地址 (${audioUrl})，尝试下一音质档位`);
+        continue;
+      }
+
+      return {
+        url: audioUrl,
+        quality,
+        format: guessExtension(audioUrl),
+        ...(resHeaders ? { headers: resHeaders } : {}),
+        resolvedBy: `plugin:${plugin.name}[lx]`,
+      };
+    } catch (err) {
+      logger.debug(`洛雪脚本「${plugin.name}」音质「${lxQuality}」解析异常: ${(err as Error).message}`);
+    }
   }
+
+  return null;
 }

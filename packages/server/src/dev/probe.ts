@@ -46,7 +46,8 @@ async function probeSearch(platform: PlatformId): Promise<void> {
       );
     }
     if (first && p.getLyrics) {
-      const lrc = await p.getLyrics(first, contextFor(platform)).catch(() => null);
+      const res = await p.getLyrics(first, contextFor(platform)).catch(() => null);
+      const lrc = typeof res === 'string' ? res : res?.lyrics ?? null;
       console.log(lrc ? `      ✓ 歌词 ${lrc.split('\n').length} 行` : `      ✗ 无歌词`);
     }
   } catch (err) {

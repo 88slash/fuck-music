@@ -6,6 +6,7 @@ import { BUILTIN_PROFILES, PLATFORMS, PLATFORM_ORDER } from '@fm/shared';
 import { handler, parse } from './helpers.js';
 import { Errors } from '../core/errors.js';
 import { contextFor, getProvider, tryGetProvider, parseAnyUrl } from '../providers/index.js';
+import type { LyricsData } from '../providers/types.js';
 import { getFfmpeg } from '../audio/ffmpeg.js';
 import { ytDlpAvailable } from '../providers/youtube.js';
 import { getSettings } from '../core/settings.js';
@@ -155,7 +156,12 @@ export function registerCatalogRoutes(app: FastifyInstance): void {
         if (existsSync(lrcPath)) {
           try {
             const lrc = readFileSync(lrcPath, 'utf8');
-            if (lrc.trim()) return { lyrics: lrc };
+            const transPath = q.localPath.replace(/\.[^.]+$/, '.trans.lrc');
+            let tlyrics: string | null = null;
+            if (existsSync(transPath)) {
+              tlyrics = readFileSync(transPath, 'utf8');
+            }
+            if (lrc.trim()) return { lyrics: lrc, tlyrics };
           } catch {
             /* 忽略读取错误 */
           }
@@ -164,10 +170,10 @@ export function registerCatalogRoutes(app: FastifyInstance): void {
 
       // 2. 当前平台自带歌词
       const provider = tryGetProvider(q.platform);
-      let lrc: string | null = null;
+      let lrcPayload: string | LyricsData | null = null;
       if (provider?.getLyrics) {
         try {
-          lrc = await provider.getLyrics(
+          lrcPayload = await provider.getLyrics(
             {
               id: q.id,
               platform: q.platform,
@@ -182,11 +188,53 @@ export function registerCatalogRoutes(app: FastifyInstance): void {
         }
       }
 
-      if (lrc?.trim()) {
-        return { lyrics: lrc };
+      let lyrics: string | null = null;
+      let tlyrics: string | null = null;
+      let rlyrics: string | null = null;
+
+      if (typeof lrcPayload === 'string') {
+        lyrics = lrcPayload;
+      } else if (lrcPayload) {
+        lyrics = lrcPayload.lyrics ?? null;
+        tlyrics = lrcPayload.tlyrics ?? null;
+        rlyrics = lrcPayload.rlyrics ?? null;
       }
 
-      // 3. 跨平台兜底检索：利用网易云 / QQ 搜索歌名+歌手尝试补齐歌词
+      // 若当前平台已获取原歌词，但缺少翻译/音译，且有歌曲标题时，尝试通过跨平台检索（优先网易云）补齐翻译
+      if (lyrics?.trim()) {
+        if (!tlyrics?.trim() && q.title) {
+          const queryStr = `${q.title} ${q.artist ?? ''}`.trim();
+          for (const candidatePlatform of ['netease', 'qq'] as const) {
+            if (candidatePlatform === q.platform) continue;
+            const candidateProvider = tryGetProvider(candidatePlatform);
+            if (!candidateProvider?.search || !candidateProvider.getLyrics) continue;
+            try {
+              const searchRes = await candidateProvider.search(
+                { keyword: queryStr, platform: candidatePlatform, type: 'track', page: 1, pageSize: 3 },
+                contextFor(candidatePlatform),
+              );
+              if (searchRes.tracks && searchRes.tracks.length > 0) {
+                const matchedTrack = searchRes.tracks[0]!;
+                const matchedLrcPayload = await candidateProvider.getLyrics(matchedTrack, contextFor(candidatePlatform));
+                if (matchedLrcPayload && typeof matchedLrcPayload !== 'string') {
+                  if (matchedLrcPayload.tlyrics?.trim()) {
+                    tlyrics = matchedLrcPayload.tlyrics.trim();
+                  }
+                  if (!rlyrics?.trim() && matchedLrcPayload.rlyrics?.trim()) {
+                    rlyrics = matchedLrcPayload.rlyrics.trim();
+                  }
+                  if (tlyrics) break;
+                }
+              }
+            } catch {
+              /* 忽略跨平台补齐异常 */
+            }
+          }
+        }
+        return { lyrics, tlyrics, rlyrics };
+      }
+
+      // 3. 跨平台兜底检索：利用网易云 / QQ 搜索歌名+歌手尝试补齐原歌词及翻译
       if (q.title) {
         const queryStr = `${q.title} ${q.artist ?? ''}`.trim();
         for (const candidatePlatform of ['netease', 'qq'] as const) {
@@ -200,9 +248,15 @@ export function registerCatalogRoutes(app: FastifyInstance): void {
             );
             if (searchRes.tracks && searchRes.tracks.length > 0) {
               const matchedTrack = searchRes.tracks[0]!;
-              const matchedLrc = await candidateProvider.getLyrics(matchedTrack, contextFor(candidatePlatform));
-              if (matchedLrc?.trim()) {
-                return { lyrics: matchedLrc };
+              const matchedLrcPayload = await candidateProvider.getLyrics(matchedTrack, contextFor(candidatePlatform));
+              if (typeof matchedLrcPayload === 'string') {
+                if (matchedLrcPayload.trim()) return { lyrics: matchedLrcPayload, tlyrics: null, rlyrics: null };
+              } else if (matchedLrcPayload?.lyrics?.trim()) {
+                return {
+                  lyrics: matchedLrcPayload.lyrics,
+                  tlyrics: matchedLrcPayload.tlyrics ?? null,
+                  rlyrics: matchedLrcPayload.rlyrics ?? null,
+                };
               }
             }
           } catch {
@@ -211,7 +265,7 @@ export function registerCatalogRoutes(app: FastifyInstance): void {
         }
       }
 
-      return { lyrics: lrc ?? null };
+      return { lyrics: null, tlyrics: null, rlyrics: null };
     }),
   );
 }

@@ -33,6 +33,12 @@ export interface FetchContext {
  * 设计原则：所有方法都返回本项目的统一结构，平台差异全部消化在实现内部。
  * 不支持的能力直接不实现（用 undefined），上层通过 PLATFORMS 能力表提前拦掉。
  */
+export interface LyricsData {
+  lyrics: string | null;
+  tlyrics?: string | null;
+  rlyrics?: string | null;
+}
+
 export interface MusicProvider {
   readonly meta: PlatformMeta;
 
@@ -57,8 +63,8 @@ export interface MusicProvider {
    */
   resolveAudio?(track: Track, quality: Quality, ctx: FetchContext): Promise<AudioSource | null>;
 
-  /** 取歌词，返回 LRC 文本 */
-  getLyrics?(track: Track, ctx: FetchContext): Promise<string | null>;
+  /** 取歌词，返回 LRC 文本或包含翻译/音译的数据 */
+  getLyrics?(track: Track, ctx: FetchContext): Promise<string | LyricsData | null>;
 
   /** 从分享链接里认出资源，认不出返回 null */
   parseUrl?(url: string): ResourceRef | null;

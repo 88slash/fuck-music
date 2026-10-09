@@ -14,7 +14,7 @@ import { getJson, guessExtension, request, DESKTOP_UA } from '../core/http.js';
 import { Errors } from '../core/errors.js';
 import { log } from '../core/logger.js';
 import { eapi, eapiCookieHeader, weapi } from './crypto/netease.js';
-import type { FetchContext, MusicProvider, ResourceRef } from './types.js';
+import type { FetchContext, LyricsData, MusicProvider, ResourceRef } from './types.js';
 import { emptyResult } from './types.js';
 
 const logger = log.child('netease');
@@ -395,9 +395,13 @@ export const neteaseProvider: MusicProvider = {
     return null;
   },
 
-  async getLyrics(track: Track, ctx: FetchContext): Promise<string | null> {
+  async getLyrics(track: Track, ctx: FetchContext): Promise<LyricsData | null> {
     const { params, encSecKey } = weapi({ id: track.id, lv: -1, tv: -1, kv: -1, rv: -1 });
-    const res = await getJson<{ lrc?: { lyric?: string }; tlyric?: { lyric?: string } }>(
+    const res = await getJson<{
+      lrc?: { lyric?: string };
+      tlyric?: { lyric?: string };
+      romalrc?: { lyric?: string };
+    }>(
       `${WEB}/weapi/song/lyric`,
       {
         method: 'POST',
@@ -405,8 +409,14 @@ export const neteaseProvider: MusicProvider = {
         form: { params, encSecKey },
         ...(ctx.signal ? { signal: ctx.signal } : {}),
       },
-    ).catch(() => ({}) as { lrc?: { lyric?: string } });
-    return res.lrc?.lyric?.trim() || null;
+    ).catch(() => ({}) as { lrc?: { lyric?: string }; tlyric?: { lyric?: string }; romalrc?: { lyric?: string } });
+
+    const lyrics = res.lrc?.lyric?.trim() || null;
+    const tlyrics = res.tlyric?.lyric?.trim() || null;
+    const rlyrics = res.romalrc?.lyric?.trim() || null;
+
+    if (!lyrics && !tlyrics && !rlyrics) return null;
+    return { lyrics, tlyrics, rlyrics };
   },
 
   async getUserPlaylists(uid: string | undefined, ctx: FetchContext): Promise<PlaylistSummary[]> {

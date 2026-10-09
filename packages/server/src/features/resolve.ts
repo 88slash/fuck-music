@@ -5,7 +5,7 @@ import { getSettings } from '../core/settings.js';
 import { log } from '../core/logger.js';
 import { probeUrl } from '../core/http.js';
 import { findMatch } from './matcher.js';
-import { resolveViaPlugins } from './plugins.js';
+import { resolveViaPlugins, isTrialOrInvalidAudio } from './plugins.js';
 
 const logger = log.child('resolve');
 
@@ -43,25 +43,17 @@ function isExcluded(resolvedBy: string, exclude: string[] | undefined): boolean 
 
 /**
  * 校验解析出的音源是否有效。
- * 拦截第三方错误语音占位地址（如 panspace）及明显短于正常歌曲时长的试听片段。
+ * 拦截第三方错误语音占位地址（如 panspace）及短试听片段。
  */
 async function isValidAudioSource(src: AudioSource | null, track: Track): Promise<boolean> {
   if (!src?.url) return false;
-  const url = src.url.toLowerCase();
 
-  // 1. 过滤第三方音源在失败时返回的语音提示占位地址
-  if (url.includes('panspace.kuwo.cn') || url.includes('trial-fail') || url.includes('audio-fail')) {
+  if (isTrialOrInvalidAudio(src, track)) {
     return false;
   }
 
-  // 2. 过滤显式标记的短时长试听片段
-  if (src.duration && src.duration > 0 && (track.durationMs ?? 0) > 45_000 && src.duration < 30) {
-    return false;
-  }
-
-  // 3. 过滤文件大小明显异常的试听片段（原曲时长超 60 秒，但文件不足 300KB，128k下不足 18 秒）
   let size = src.size;
-  if (!size && (track.durationMs ?? 0) > 60_000) {
+  if (!size && (track.durationMs ?? 0) > 45_000) {
     try {
       const probe = await probeUrl(src.url, src.headers);
       if (probe.size) {
@@ -73,10 +65,8 @@ async function isValidAudioSource(src: AudioSource | null, track: Track): Promis
     }
   }
 
-  if (size && size > 0 && (track.durationMs ?? 0) > 60_000) {
-    if (size < 300_000) {
-      return false;
-    }
+  if (size && isTrialOrInvalidAudio(src, track, { size })) {
+    return false;
   }
 
   return true;
