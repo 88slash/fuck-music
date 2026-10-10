@@ -277,6 +277,7 @@ export function SelectionBar({
   onSelectAll,
   onClear,
   actions,
+  trailing,
   className,
 }: {
   total: number;
@@ -284,34 +285,38 @@ export function SelectionBar({
   onSelectAll: () => void;
   onClear: () => void;
   actions?: ReactNode;
+  trailing?: ReactNode;
   className?: string;
 }): React.ReactElement | null {
-  if (total === 0) return null;
+  if (total === 0 && !trailing) return null;
 
   const allSelected = selected === total && total > 0;
 
   return (
     <div
       className={cx(
-        'sticky top-0 z-20 flex flex-wrap items-center gap-2 py-1.5 px-1 bg-[var(--surface)]/95 backdrop-blur-md border-b border-[var(--glass-border)] shadow-xs transition-colors',
+        'sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2 py-1.5 px-1 bg-[var(--surface)]/95 backdrop-blur-md border-b border-[var(--glass-border)] shadow-xs transition-colors',
         className,
       )}
     >
-      <Button size="sm" variant="ghost" onClick={allSelected ? onClear : onSelectAll}>
-        {allSelected ? '取消全选' : `全选 ${total}`}
-      </Button>
-      {selected > 0 ? (
-        <>
-          <span className="text-faint flex items-center gap-1.5 text-[12px]">
-            <Dot color="var(--accent)" />
-            已选 {selected}
-          </span>
-          {actions}
-          <Button size="sm" variant="ghost" onClick={onClear}>
-            清空选择
-          </Button>
-        </>
-      ) : null}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="ghost" disabled={total === 0} onClick={allSelected ? onClear : onSelectAll}>
+          {allSelected ? '取消全选' : `全选 ${total}`}
+        </Button>
+        {selected > 0 ? (
+          <>
+            <span className="text-faint flex items-center gap-1.5 text-[12px]">
+              <Dot color="var(--accent)" />
+              已选 {selected}
+            </span>
+            {actions}
+            <Button size="sm" variant="ghost" onClick={onClear}>
+              清空选择
+            </Button>
+          </>
+        ) : null}
+      </div>
+      {trailing ? <div className="flex items-center gap-2 shrink-0">{trailing}</div> : null}
     </div>
   );
 }

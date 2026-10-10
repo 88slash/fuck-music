@@ -22,6 +22,7 @@ import {
   cx,
 } from '../ui/base.tsx';
 import {
+  IconClose,
   IconDownload,
   IconEdit,
   IconExport,
@@ -70,6 +71,7 @@ export function LibraryView({
   const [detailLoading, setDetailLoading] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const [filter, setFilter] = useState('');
+  const [trackQuery, setTrackQuery] = useState('');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [inspecting, setInspecting] = useState<Track | null>(null);
   const [downloadOpen, setDownloadOpen] = useState(false);
@@ -106,6 +108,7 @@ export function LibraryView({
     let alive = true;
     setDetailLoading(true);
     setSelected(new Set());
+    setTrackQuery('');
 
     void api
       .getPlaylist(activeKey)
@@ -132,7 +135,18 @@ export function LibraryView({
     );
   }, [list, filter]);
 
-  const filteredTracks = detail?.tracks ?? [];
+  const filteredTracks = useMemo(() => {
+    if (!detail) return [];
+    const q = trackQuery.trim().toLowerCase();
+    if (!q) return detail.tracks;
+    return detail.tracks.filter((t) => {
+      const matchTitle = t.title.toLowerCase().includes(q);
+      const matchArtist = t.artists.some((a) => a.toLowerCase().includes(q));
+      const matchAlbum = Boolean(t.album && t.album.toLowerCase().includes(q));
+      return matchTitle || matchArtist || matchAlbum;
+    });
+  }, [detail, trackQuery]);
+
   const selectedTracks = useMemo(
     () => filteredTracks.filter((t) => selected.has(trackKey(t))),
     [filteredTracks, selected],
@@ -373,10 +387,11 @@ export function LibraryView({
                   <Button
                     icon={<IconPlay size={14} />}
                     onClick={() => {
-                      if (detail.tracks.length > 0) void play(detail.tracks[0]!, detail.tracks);
+                      const toPlay = filteredTracks.length > 0 ? filteredTracks : detail.tracks;
+                      if (toPlay.length > 0) void play(toPlay[0]!, toPlay);
                     }}
                   >
-                    播放全部
+                    {trackQuery.trim() ? `播放筛选 (${filteredTracks.length})` : '播放全部'}
                   </Button>
                   <Button
                     variant="primary"
@@ -413,22 +428,34 @@ export function LibraryView({
             {/* 固定的批量操作栏：不随长列表滚动，保证选择任意位置曲目时始终可见 */}
             <div className="shrink-0">
               <SelectionBar
-                total={detail.tracks.length}
-                selected={selected.size}
-                onSelectAll={() => setSelected(new Set(detail.tracks.map((t) => trackKey(t))))}
-                onClear={() => setSelected(new Set())}
+                total={filteredTracks.length}
+                selected={selectedTracks.length}
+                onSelectAll={() => {
+                  const next = new Set(selected);
+                  for (const t of filteredTracks) {
+                    next.add(trackKey(t));
+                  }
+                  setSelected(next);
+                }}
+                onClear={() => {
+                  if (trackQuery.trim()) {
+                    const filterKeys = new Set(filteredTracks.map((t) => trackKey(t)));
+                    setSelected(new Set([...selected].filter((k) => !filterKeys.has(k))));
+                  } else {
+                    setSelected(new Set());
+                  }
+                }}
                 actions={
                   <>
                     <Button
                       size="sm"
                       icon={<IconPlay size={13} />}
                       onClick={() => {
-                        const sel = detail.tracks.filter((t) => selected.has(trackKey(t)));
-                        const target = sel.length > 0 ? sel : detail.tracks;
+                        const target = selectedTracks.length > 0 ? selectedTracks : filteredTracks;
                         if (target.length > 0) void play(target[0]!, target);
                       }}
                     >
-                      {selected.size > 0 ? `播放选中 (${selected.size})` : '播放全部'}
+                      {selectedTracks.length > 0 ? `播放选中 (${selectedTracks.length})` : '播放全部'}
                     </Button>
                     <Button
                       size="sm"
@@ -443,17 +470,73 @@ export function LibraryView({
                     </Button>
                   </>
                 }
+                trailing={
+                  detail.tracks.length > 0 ? (
+                    <div className="flex items-center gap-2">
+                      {trackQuery.trim() ? (
+                        <span className="text-faint text-[11.5px] whitespace-nowrap hidden sm:inline">
+                          找到 {filteredTracks.length} / {detail.tracks.length} 首
+                        </span>
+                      ) : null}
+                      <Input
+                        sizeVariant="sm"
+                        value={trackQuery}
+                        onChange={(e) => setTrackQuery(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Escape') {
+                            setTrackQuery('');
+                          }
+                        }}
+                        placeholder="搜索歌名 / 歌手"
+                        leading={<IconSearch size={13} />}
+                        trailing={
+                          trackQuery ? (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                setTrackQuery('');
+                              }}
+                              className="text-faint hover:text-white transition-colors cursor-pointer"
+                              title="清空"
+                              aria-label="清空搜索"
+                            >
+                              <IconClose size={12} />
+                            </button>
+                          ) : null
+                        }
+                        className="w-36 sm:w-52 transition-all focus-within:w-60"
+                        aria-label="搜索歌单内歌曲"
+                      />
+                    </div>
+                  ) : null
+                }
               />
             </div>
 
             {/* 曲目可滚动列表 */}
             <div className="min-h-0 flex-1 overflow-y-auto">
               <TrackList
-                tracks={detail.tracks}
+                tracks={filteredTracks}
                 selected={selected}
                 onSelectedChange={setSelected}
                 onInspect={setInspecting}
                 showPlatform={detail.platform === 'local'}
+                emptyState={
+                  trackQuery.trim() ? (
+                    <div className="text-faint px-4 py-16 text-center text-[12.5px]">
+                      <p>未找到关于「{trackQuery.trim()}」的歌曲</p>
+                      <button
+                        type="button"
+                        onClick={() => setTrackQuery('')}
+                        className="mt-2 text-[var(--accent)] hover:underline inline-block cursor-pointer"
+                      >
+                        清空搜索条件
+                      </button>
+                    </div>
+                  ) : undefined
+                }
               />
             </div>
           </>

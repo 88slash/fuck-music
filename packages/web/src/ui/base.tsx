@@ -119,7 +119,7 @@ export function IconButton({
 interface FieldProps extends InputHTMLAttributes<HTMLInputElement> {
   leading?: ReactNode;
   trailing?: ReactNode;
-  sizeVariant?: 'md' | 'lg' | 'xl';
+  sizeVariant?: 'sm' | 'md' | 'lg' | 'xl';
   glow?: boolean;
   /** React 19 允许函数组件直接接收 ref 作为普通 prop，不用 forwardRef */
   ref?: Ref<HTMLInputElement>;
@@ -137,13 +137,15 @@ export function Input({
   return (
     <label
       className={cx(
-        'glass relative flex items-center gap-3 transition-all duration-200 ease-spring',
+        'glass relative flex items-center transition-all duration-200 ease-spring',
         glow ? 'focus-glow' : 'focus-within:[border-color:var(--glass-border-strong)]',
         sizeVariant === 'xl'
-          ? 'h-15 rounded-full px-6'
+          ? 'h-15 rounded-full px-6 gap-3'
           : sizeVariant === 'lg'
-            ? 'h-13 rounded-full px-5'
-            : 'h-9 rounded-full px-4',
+            ? 'h-13 rounded-full px-5 gap-3'
+            : sizeVariant === 'sm'
+              ? 'h-7 rounded-full px-2.5 gap-2'
+              : 'h-9 rounded-full px-4 gap-3',
         className,
       )}
     >
@@ -159,7 +161,13 @@ export function Input({
         className={cx(
           'relative z-1 min-w-0 flex-1 bg-transparent outline-none',
           'placeholder:[color:var(--text-tertiary)]',
-          sizeVariant === 'xl' ? 'text-[16.5px]' : sizeVariant === 'lg' ? 'text-[15px]' : 'text-[13px]',
+          sizeVariant === 'xl'
+            ? 'text-[16.5px]'
+            : sizeVariant === 'lg'
+              ? 'text-[15px]'
+              : sizeVariant === 'sm'
+                ? 'text-[12px]'
+                : 'text-[13px]',
         )}
         {...rest}
       />
