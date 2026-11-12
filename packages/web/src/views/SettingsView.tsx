@@ -310,8 +310,8 @@ export function SettingsView(): React.ReactElement {
               {/* ---- 访问与安全 ---- */}
               <Card>
                 <SectionTitle hint="保护当前网站访问安全，输入授权密码即可解除锁定。">访问安全</SectionTitle>
-                <div className="flex items-center justify-between gap-4 py-1">
-                  <div>
+                <div className="flex flex-wrap items-center justify-between gap-3 py-1">
+                  <div className="min-w-[160px] flex-1">
                     <div className="text-[13px] font-medium text-normal">站点访问保护</div>
                     <div className="text-dim mt-0.5 text-[12px]">已通过密码授权并保存在本地设备</div>
                   </div>
@@ -320,6 +320,7 @@ export function SettingsView(): React.ReactElement {
                     size="sm"
                     onClick={logout}
                     icon={<IconLock size={14} />}
+                    className="shrink-0"
                   >
                     锁定网站并退出
                   </Button>
@@ -763,7 +764,7 @@ function PluginSection(): React.ReactElement {
         <SectionTitle
           hint="内置解析拿不到音源时会走这里。原生兼容洛雪音乐（LX Music）自定义源脚本，支持在线一键导入或手动添加。"
         action={
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1 sm:gap-1.5 [&>button:not(:last-child)]:px-2.5 sm:[&>button:not(:last-child)]:px-3">
             {plugins.length > 0 ? (
               <Button
                 size="sm"
@@ -842,93 +843,99 @@ function PluginSection(): React.ReactElement {
                 setDragOverId(null);
               }}
               className={cx(
-                'flex items-center gap-2.5 rounded-[14px] border px-3 py-2.5 hairline transition-all duration-200',
+                'flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-2.5 rounded-[14px] border px-3 py-2.5 hairline transition-all duration-200',
                 draggedId === p.id && 'opacity-40 scale-[0.98] border-dashed border-white/30',
                 dragOverId === p.id && draggedId !== p.id && 'border-[var(--accent)] bg-[var(--accent)]/10 translate-y-0.5',
               )}
             >
-              <div
-                className="cursor-grab active:cursor-grabbing text-faint hover:text-white transition-colors select-none -ml-1 p-1 rounded hover:bg-white/5"
-                title="按住拖动可调整优先级"
-              >
-                <IconGripVertical size={14} />
-              </div>
+              <div className="flex min-w-0 flex-1 items-start sm:items-center gap-2.5">
+                <div
+                  className="cursor-grab active:cursor-grabbing text-faint hover:text-[var(--text-primary)] transition-colors select-none -ml-1 mt-0.5 sm:mt-0 p-1 rounded hover:bg-[var(--glass-bg-hover)] shrink-0"
+                  title="按住拖动可调整优先级"
+                >
+                  <IconGripVertical size={14} />
+                </div>
 
-              <Dot
-                color={
-                  !p.enabled
-                    ? 'var(--text-tertiary)'
-                    : p.health?.ok === true
-                      ? 'var(--ok)'
-                      : p.health?.ok === false
-                        ? 'var(--danger)'
-                        : 'var(--warn)'
-                }
-              />
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className="truncate-1 text-[12.5px] font-medium">{p.name}</span>
-                  {p.version ? <Tag>{p.version.startsWith('v') ? p.version : `v${p.version}`}</Tag> : null}
-                  <Tag>{p.kind === 'http' ? 'HTTP' : '脚本'}</Tag>
-                  <Tag>优先级 {p.priority}</Tag>
-                  {p.health?.latencyMs !== undefined ? (
-                    <Tag
-                      color={
-                        !p.health.ok
-                          ? 'var(--danger)'
-                          : p.health.latencyMs < 800
-                            ? 'var(--ok)'
-                            : p.health.latencyMs < 2500
-                              ? 'var(--warn)'
-                              : 'var(--danger)'
-                      }
-                      title={`检测响应延迟: ${p.health.latencyMs}ms`}
-                    >
-                      {p.health.latencyMs < 1000
-                        ? `${p.health.latencyMs}ms`
-                        : `${(p.health.latencyMs / 1000).toFixed(1)}s`}
-                    </Tag>
-                  ) : null}
-                  {!p.enabled ? <Tag color="var(--text-tertiary)">已停用</Tag> : null}
+                <div className="mt-1.5 sm:mt-0 shrink-0">
+                  <Dot
+                    color={
+                      !p.enabled
+                        ? 'var(--text-tertiary)'
+                        : p.health?.ok === true
+                          ? 'var(--ok)'
+                          : p.health?.ok === false
+                            ? 'var(--danger)'
+                            : 'var(--warn)'
+                    }
+                  />
                 </div>
-                <div className="text-faint mt-0.5 text-[11px]">
-                  {p.author ? `作者 @${p.author} · ` : ''}
-                  {p.platforms?.length
-                    ? p.platforms.map((x) => PLATFORMS[x].short).join('、')
-                    : '所有平台'}
-                  {p.health
-                    ? ` · 上次检测${p.health.ok ? '通过' : `失败：${p.health.message ?? ''}`}${
-                        p.health.latencyMs !== undefined ? ` (${p.health.latencyMs}ms)` : ''
-                      }`
-                    : ' · 还没检测过'}
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="truncate-1 text-[12.5px] font-medium">{p.name}</span>
+                    {p.version ? <Tag>{p.version.startsWith('v') ? p.version : `v${p.version}`}</Tag> : null}
+                    <Tag>{p.kind === 'http' ? 'HTTP' : '脚本'}</Tag>
+                    <Tag>优先级 {p.priority}</Tag>
+                    {p.health?.latencyMs !== undefined ? (
+                      <Tag
+                        color={
+                          !p.health.ok
+                            ? 'var(--danger)'
+                            : p.health.latencyMs < 800
+                              ? 'var(--ok)'
+                              : p.health.latencyMs < 2500
+                                ? 'var(--warn)'
+                                : 'var(--danger)'
+                        }
+                        title={`检测响应延迟: ${p.health.latencyMs}ms`}
+                      >
+                        {p.health.latencyMs < 1000
+                          ? `${p.health.latencyMs}ms`
+                          : `${(p.health.latencyMs / 1000).toFixed(1)}s`}
+                      </Tag>
+                    ) : null}
+                    {!p.enabled ? <Tag color="var(--text-tertiary)">已停用</Tag> : null}
+                  </div>
+                  <div className="text-faint mt-0.5 text-[11px] break-words">
+                    {p.author ? `作者 @${p.author} · ` : ''}
+                    {p.platforms?.length
+                      ? p.platforms.map((x) => PLATFORMS[x].short).join('、')
+                      : '所有平台'}
+                    {p.health
+                      ? ` · 上次检测${p.health.ok ? '通过' : `失败：${p.health.message ?? ''}`}${
+                          p.health.latencyMs !== undefined ? ` (${p.health.latencyMs}ms)` : ''
+                        }`
+                      : ' · 还没检测过'}
+                  </div>
                 </div>
               </div>
-              <Button size="sm" loading={testing === p.id} onClick={() => void test(p.id)}>
-                测试
-              </Button>
-              {p.sourceUrl ? (
+              <div className="flex shrink-0 items-center justify-end gap-1.5 border-t border-[var(--glass-border)] pt-2 sm:border-0 sm:pt-0">
+                <Button size="sm" loading={testing === p.id} onClick={() => void test(p.id)}>
+                  测试
+                </Button>
+                {p.sourceUrl ? (
+                  <IconButton
+                    size="sm"
+                    label="从源链接更新"
+                    loading={updatingId === p.id}
+                    onClick={() => void updateFromUrl(p)}
+                  >
+                    <IconRefresh size={13} />
+                  </IconButton>
+                ) : null}
                 <IconButton
                   size="sm"
-                  label="从源链接更新"
-                  loading={updatingId === p.id}
-                  onClick={() => void updateFromUrl(p)}
+                  label="编辑"
+                  onClick={() => {
+                    setEditing(p);
+                    setEditorOpen(true);
+                  }}
                 >
-                  <IconRefresh size={13} />
+                  <IconPlugin size={13} />
                 </IconButton>
-              ) : null}
-              <IconButton
-                size="sm"
-                label="编辑"
-                onClick={() => {
-                  setEditing(p);
-                  setEditorOpen(true);
-                }}
-              >
-                <IconPlugin size={13} />
-              </IconButton>
-              <IconButton size="sm" label="删除" onClick={() => setDeleteTarget({ id: p.id, name: p.name })}>
-                <IconTrash size={13} />
-              </IconButton>
+                <IconButton size="sm" label="删除" onClick={() => setDeleteTarget({ id: p.id, name: p.name })}>
+                  <IconTrash size={13} />
+                </IconButton>
+              </div>
             </div>
           ))}
         </div>
@@ -1202,7 +1209,7 @@ function ImportUrlModal({
               type="button"
               onClick={() => setMode(tab.id as ImportMode)}
               className={cx(
-                'rounded-[8px] py-1.5 text-center text-[12px] font-medium transition-all',
+                'truncate-1 rounded-[8px] px-1 py-1.5 text-center text-[11px] sm:text-[12px] font-medium transition-all',
                 mode === tab.id
                   ? 'bg-[var(--panel-bg)] text-accent shadow-sm'
                   : 'text-dim hover:text-normal',
@@ -1221,10 +1228,10 @@ function ImportUrlModal({
             </div>
 
             <div>
-              <div className="text-faint mb-1.5 flex items-center justify-between text-[11.5px]">
-                <span>1. 选择音源预设</span>
+              <div className="text-faint mb-1.5 flex items-center justify-between gap-2 text-[11.5px]">
+                <span className="shrink-0">1. 选择音源预设</span>
                 {currentSource ? (
-                  <span className="text-accent font-medium">目标：{currentSource.file}</span>
+                  <span className="text-accent truncate-1 min-w-0 font-medium">目标：{currentSource.file}</span>
                 ) : null}
               </div>
               <div className="grid grid-cols-2 gap-2">
@@ -1236,26 +1243,26 @@ function ImportUrlModal({
                       type="button"
                       onClick={() => applyPreset(s.id)}
                       className={cx(
-                        'flex flex-col items-start rounded-[11px] border p-2.5 text-left transition-all duration-150',
+                        'flex min-w-0 flex-col items-start overflow-hidden rounded-[11px] border p-2.5 text-left transition-all duration-150',
                         active
                           ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
                           : 'border-[var(--glass-border)] bg-[var(--panel-bg)] hover:border-[var(--glass-border-strong)]',
                       )}
                     >
-                      <div className="flex w-full items-center justify-between">
+                      <div className="flex w-full min-w-0 items-center justify-between gap-1">
                         <span
                           className={cx(
-                            'text-[12.5px] font-medium',
+                            'truncate-1 text-[12.5px] font-medium',
                             active ? 'text-[var(--accent)]' : 'text-[var(--text-primary)]',
                           )}
                         >
                           {s.name}
                         </span>
-                        <span className="text-faint font-mono text-[10px]">
+                        <span className="text-faint shrink-0 font-mono text-[10px]">
                           {s.file.split('/')[0]}
                         </span>
                       </div>
-                      <span className="text-faint mt-1 truncate-1 text-[11px]">{s.desc}</span>
+                      <span className="text-faint mt-1 w-full truncate-1 text-[11px]">{s.desc}</span>
                     </button>
                   );
                 })}
@@ -1264,10 +1271,10 @@ function ImportUrlModal({
                 <button
                   type="button"
                   onClick={() => setMode('url')}
-                  className="flex flex-col items-start justify-center rounded-[11px] border border-dashed border-[var(--glass-border)] bg-[var(--surface)] p-2.5 text-left transition-all hover:border-[var(--accent)] hover:bg-[var(--accent-soft)]"
+                  className="flex min-w-0 flex-col items-start justify-center overflow-hidden rounded-[11px] border border-dashed border-[var(--glass-border)] bg-[var(--surface)] p-2.5 text-left transition-all hover:border-[var(--accent)] hover:bg-[var(--accent-soft)]"
                 >
-                  <span className="text-[12.5px] font-medium text-accent">+ 自定义网络链接</span>
-                  <span className="text-faint mt-0.5 text-[11px]">粘贴第三方任意音源链接</span>
+                  <span className="w-full truncate-1 text-[12.5px] font-medium text-accent">+ 自定义网络链接</span>
+                  <span className="text-faint mt-0.5 w-full truncate-1 text-[11px]">粘贴第三方任意音源链接</span>
                 </button>
               </div>
             </div>
@@ -1393,7 +1400,7 @@ function ImportUrlModal({
               </label>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-2">
               <div>
                 <div className="text-faint mb-1 text-[11px]">插件名称</div>
                 <Input
@@ -1449,7 +1456,7 @@ function ImportUrlModal({
         ) : null}
 
         <div
-          className="rounded-[11px] border px-3 py-2 text-[11.5px] leading-relaxed text-faint"
+          className="rounded-[11px] border hairline px-3 py-2 text-[11.5px] leading-relaxed text-faint"
           style={{ background: 'var(--panel-bg)' }}
         >
           提示：导入成功后，在插件列表点击「测试」可验证连通性。如果测试失败，可更换上方的加速线路重新导入。

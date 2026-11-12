@@ -60,7 +60,7 @@ export function TaskPanel({
     <div
       className={cx(
         'glass-strong flex flex-col overflow-hidden rounded-[18px] border shadow-2xl',
-        mode === 'popover' ? 'w-[640px] max-w-[94vw]' : 'h-full w-full',
+        mode === 'popover' ? 'w-full sm:w-[640px] sm:max-w-[94vw]' : 'h-full w-full',
       )}
       style={{
         borderColor: 'var(--glass-border-strong)',
@@ -238,7 +238,7 @@ export function TaskPanel({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-end px-4 pt-14 sm:px-6">
+    <div className="fixed inset-0 z-50 flex items-start justify-center sm:justify-end px-3 pt-14 sm:px-6">
       {/* 遮罩 */}
       <div
         className="fixed inset-0 bg-black/25 backdrop-blur-[2px] transition-opacity"
@@ -246,7 +246,7 @@ export function TaskPanel({
         aria-hidden="true"
       />
       {/* 悬浮面板 */}
-      <div className="relative z-10 animate-in fade-in zoom-in-95 duration-150">
+      <div className="relative z-10 w-full sm:w-auto max-w-full animate-in fade-in zoom-in-95 duration-150">
         {content}
       </div>
     </div>
@@ -318,7 +318,7 @@ function TaskRow({ task }: { task: TaskItem }): React.ReactElement {
                 .then(() => toast.ok(isClient ? '文件名已复制' : '路径已复制'))
                 .catch(() => toast.error('复制失败'));
             }}
-            className="text-faint truncate-1 mt-0.5 block max-w-full text-left font-mono text-[10.5px] opacity-0 transition-opacity group-hover:opacity-100"
+            className="text-faint truncate-1 mt-0.5 block max-w-full text-left font-mono text-[10.5px] opacity-85 sm:opacity-0 transition-opacity sm:group-hover:opacity-100 focus-visible:opacity-100"
           >
             {task.outputPath}
           </button>
@@ -335,7 +335,7 @@ function TaskRow({ task }: { task: TaskItem }): React.ReactElement {
             <IconButton
               size="sm"
               label="下载保存到当前电脑"
-              className="opacity-0 transition-opacity group-hover:opacity-100 text-[var(--ok)]"
+              className="opacity-90 sm:opacity-0 transition-opacity sm:group-hover:opacity-100 focus-visible:opacity-100 text-[var(--ok)]"
               onClick={() => {
                 const url = `/api/player/file?path=${encodeURIComponent(task.outputPath!)}&download=1`;
                 const a = document.createElement('a');
@@ -354,7 +354,7 @@ function TaskRow({ task }: { task: TaskItem }): React.ReactElement {
           <IconButton
             size="sm"
             label="直接试听播放"
-            className="opacity-0 transition-opacity group-hover:opacity-100 text-[var(--accent)]"
+            className="opacity-90 sm:opacity-0 transition-opacity sm:group-hover:opacity-100 focus-visible:opacity-100 text-[var(--accent)]"
             onClick={() => {
               if (task.track) {
                 play(task.track);
@@ -372,7 +372,7 @@ function TaskRow({ task }: { task: TaskItem }): React.ReactElement {
         <IconButton
           size="sm"
           label="重试这个任务"
-          className="opacity-0 transition-opacity group-hover:opacity-100 text-[var(--accent)]"
+          className="opacity-90 sm:opacity-0 transition-opacity sm:group-hover:opacity-100 focus-visible:opacity-100 text-[var(--accent)]"
           onClick={() => {
             clientTaskManager.retryTask(task.id);
             toast.ok('已重新加入下载队列', task.label);
@@ -386,7 +386,7 @@ function TaskRow({ task }: { task: TaskItem }): React.ReactElement {
         <IconButton
           size="sm"
           label="取消这个任务"
-          className="opacity-0 transition-opacity group-hover:opacity-100"
+          className="opacity-90 sm:opacity-0 transition-opacity sm:group-hover:opacity-100 focus-visible:opacity-100"
           onClick={() => {
             if (isClient) {
               clientTaskManager.cancelTask(task.id);

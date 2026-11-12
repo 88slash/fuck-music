@@ -176,6 +176,14 @@ export function registerPlayerRoutes(app: FastifyInstance): void {
       const cr = upstream.headers.get('content-range');
       if (cr) reply.header('content-range', cr);
 
+      if (status >= 200 && status < 300) {
+        const etag = upstream.headers.get('etag');
+        if (etag) reply.header('etag', etag);
+
+        const lastModified = upstream.headers.get('last-modified');
+        if (lastModified) reply.header('last-modified', lastModified);
+      }
+
       if (!upstream.body) {
         return reply.send();
       }

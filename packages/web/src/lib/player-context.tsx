@@ -59,6 +59,8 @@ const STORAGE_KEY_MODE = 'fm-player-mode';
 export function PlayerProvider({ children }: { children: ReactNode }): React.ReactElement {
   const toast = useToast();
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const loadedTrackRef = useRef<{ key: string; localPath: string; quality?: Quality } | null>(null);
+  const errorRef = useRef<string | null>(null);
 
   const [currentTrack, setCurrentTrack] = useState<Track | null>(null);
   const [resolvedSource, setResolvedSource] = useState<AudioSource | null>(null);
@@ -87,8 +89,9 @@ export function PlayerProvider({ children }: { children: ReactNode }): React.Rea
   // 初始化单例 Audio
   useEffect(() => {
     const audio = new Audio();
-    audio.preload = 'metadata';
+    audio.preload = 'auto';
     audio.volume = volume;
+    audio.loop = mode === 'single-loop';
     audioRef.current = audio;
 
     const onTimeUpdate = (): void => {
@@ -112,8 +115,10 @@ export function PlayerProvider({ children }: { children: ReactNode }): React.Rea
     const onError = (): void => {
       setIsLoading(false);
       setIsPlaying(false);
+      loadedTrackRef.current = null;
       const mediaErr = audio.error;
       const msg = mediaErr?.message || '音频流解码或加载失败';
+      errorRef.current = msg;
       setError(msg);
       toast.error('播放失败', msg);
     };
@@ -164,6 +169,13 @@ export function PlayerProvider({ children }: { children: ReactNode }): React.Rea
     localStorage.setItem(STORAGE_KEY_MODE, m);
   }, []);
 
+  // 同步原生 loop 属性，单曲循环时交由媒体管线内部无缝重播
+  useEffect(() => {
+    if (audioRef.current) {
+      audioRef.current.loop = mode === 'single-loop';
+    }
+  }, [mode]);
+
   const setPlaybackRate = useCallback((rate: number) => {
     setPlaybackRateState(rate);
     if (audioRef.current) audioRef.current.playbackRate = rate;
@@ -175,9 +187,19 @@ export function PlayerProvider({ children }: { children: ReactNode }): React.Rea
       const audio = audioRef.current;
       if (!audio) return;
 
-      setError(null);
-      setIsLoading(true);
-      setCurrentTrack(track);
+      const key = trackKey(track);
+      const nextLocalPath =
+        typeof track.extra?.localPath === 'string' ? track.extra.localPath.trim() : '';
+      const loaded = loadedTrackRef.current;
+      const canReuseLoaded =
+        loaded !== null &&
+        loaded.key === key &&
+        loaded.localPath === nextLocalPath &&
+        (quality === undefined || quality === loaded.quality) &&
+        !errorRef.current &&
+        !audio.error &&
+        Boolean(audio.src) &&
+        audio.readyState >= HTMLMediaElement.HAVE_METADATA;
 
       // 维护播放队列
       let nextQueue = queue;
@@ -185,26 +207,47 @@ export function PlayerProvider({ children }: { children: ReactNode }): React.Rea
         nextQueue = newQueue;
         setQueue(nextQueue);
       } else {
-        const found = nextQueue.some((t) => trackKey(t) === trackKey(track));
+        const found = nextQueue.some((t) => trackKey(t) === key);
         if (!found) {
           nextQueue = [...nextQueue, track];
           setQueue(nextQueue);
         }
       }
 
-      const idx = nextQueue.findIndex((t) => trackKey(t) === trackKey(track));
+      const idx = nextQueue.findIndex((t) => trackKey(t) === key);
       setCurrentIndex(idx >= 0 ? idx : 0);
 
+      errorRef.current = null;
+      setError(null);
+      setCurrentTrack(track);
+
+      // 同一首有效曲目已在音频元素中就绪，直接从头续播，避免重复解析与重新拉流
+      if (canReuseLoaded) {
+        setIsLoading(false);
+        audio.currentTime = 0;
+        setCurrentTime(0);
+        audio.playbackRate = playbackRate;
+        try {
+          await audio.play();
+        } catch (e) {
+          loggerSilent(e);
+        }
+        return;
+      }
+
+      loadedTrackRef.current = null;
+      setIsLoading(true);
+
       // 本地已下载直接取文件流
-      const localPath = track.extra?.localPath;
-      if (typeof localPath === 'string' && localPath.trim()) {
-        const streamUrl = api.localAudioStreamUrl(localPath);
+      if (nextLocalPath) {
+        const streamUrl = api.localAudioStreamUrl(nextLocalPath);
         setResolvedSource({
           url: streamUrl,
           quality: '320k',
-          format: localPath.split('.').pop() || 'mp3',
+          format: nextLocalPath.split('.').pop() || 'mp3',
           resolvedBy: '本地下载文件',
         });
+        loadedTrackRef.current = { key, localPath: nextLocalPath, ...(quality ? { quality } : {}) };
         audio.src = streamUrl;
         audio.playbackRate = playbackRate;
         try {
@@ -220,12 +263,14 @@ export function PlayerProvider({ children }: { children: ReactNode }): React.Rea
       try {
         const res = await api.resolvePlayAudio(track, quality);
         setResolvedSource(res.source);
+        loadedTrackRef.current = { key, localPath: nextLocalPath, ...(quality ? { quality } : {}) };
         audio.src = res.streamUrl;
         audio.playbackRate = playbackRate;
         await audio.play();
       } catch (err) {
         const e = err instanceof ApiError ? err : null;
         const msg = e?.message ?? '未能解析到可播放的音源';
+        errorRef.current = msg;
         setError(msg);
         toast.error('无法播放这首歌', e?.hint ?? msg);
       } finally {
@@ -312,6 +357,23 @@ export function PlayerProvider({ children }: { children: ReactNode }): React.Rea
     });
   }, []);
 
+  const resetPlayback = useCallback(() => {
+    const audio = audioRef.current;
+    if (audio) {
+      audio.pause();
+      audio.removeAttribute('src');
+    }
+    loadedTrackRef.current = null;
+    errorRef.current = null;
+    setCurrentTrack(null);
+    setResolvedSource(null);
+    setError(null);
+    setCurrentIndex(-1);
+    setIsPlaying(false);
+    setCurrentTime(0);
+    setDuration(0);
+  }, []);
+
   const removeFromQueue = useCallback(
     (index: number) => {
       setQueue((prev) => {
@@ -321,9 +383,7 @@ export function PlayerProvider({ children }: { children: ReactNode }): React.Rea
             const newIdx = index < nextQ.length ? index : 0;
             void play(nextQ[newIdx]!);
           } else {
-            audioRef.current?.pause();
-            setCurrentTrack(null);
-            setCurrentIndex(-1);
+            resetPlayback();
           }
         } else if (index < currentIndex) {
           setCurrentIndex((c) => c - 1);
@@ -331,20 +391,13 @@ export function PlayerProvider({ children }: { children: ReactNode }): React.Rea
         return nextQ;
       });
     },
-    [currentIndex, play],
+    [currentIndex, play, resetPlayback],
   );
 
   const clearQueue = useCallback(() => {
-    audioRef.current?.pause();
-    if (audioRef.current) audioRef.current.removeAttribute('src');
-    setCurrentTrack(null);
-    setResolvedSource(null);
+    resetPlayback();
     setQueue([]);
-    setCurrentIndex(-1);
-    setIsPlaying(false);
-    setCurrentTime(0);
-    setDuration(0);
-  }, []);
+  }, [resetPlayback]);
 
   // 歌曲自然播完事件
   useEffect(() => {

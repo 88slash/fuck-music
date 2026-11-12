@@ -90,24 +90,24 @@ export function CollectionDetailModal({
       >
         <div className="flex flex-col gap-4">
           {/* 头部信息卡片：封面 + 专辑名称 + 独立操作组 */}
-          <div className="flex flex-col sm:flex-row items-start gap-4 p-3 rounded-[16px] bg-white/5 border border-white/10">
+          <div className="flex flex-col sm:flex-row items-start gap-3 sm:gap-4 p-3 rounded-[16px] bg-[var(--glass-bg)] border hairline">
             {collection.cover ? (
               <img
                 src={collection.cover}
                 alt={collection.name}
                 referrerPolicy="no-referrer"
-                className="size-24 sm:size-28 shrink-0 rounded-[12px] object-cover shadow-md"
+                className="size-18 sm:size-28 shrink-0 rounded-[12px] object-cover shadow-md"
               />
             ) : (
               <div
-                className="flex size-24 sm:size-28 shrink-0 items-center justify-center rounded-[12px] text-white/80"
+                className="flex size-18 sm:size-28 shrink-0 items-center justify-center rounded-[12px] text-white/80"
                 style={{
                   background: meta
                     ? `linear-gradient(135deg, ${meta.color}, #1e1b4b)`
                     : 'linear-gradient(135deg, #4f46e5, #0f172a)',
                 }}
               >
-                <span className="text-[28px] font-bold">{collection.name.slice(0, 1)}</span>
+                <span className="text-[22px] sm:text-[28px] font-bold">{collection.name.slice(0, 1)}</span>
               </div>
             )}
 
@@ -118,7 +118,7 @@ export function CollectionDetailModal({
                     {collection.name}
                   </h2>
                   {meta ? <Tag color={meta.color}>{meta.name}</Tag> : null}
-                  <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-medium text-dim">
+                  <span className="rounded-full bg-[var(--glass-bg-hover)] px-2 py-0.5 text-[11px] font-medium text-dim">
                     {kindLabel}
                   </span>
                 </div>
@@ -136,8 +136,9 @@ export function CollectionDetailModal({
               </div>
 
               {/* 核心操作按钮：播放全部 / 导入到歌单 / 下载（完全独立） */}
-              <div className="mt-3.5 flex flex-wrap items-center gap-2">
+              <div className="mt-3 flex flex-wrap items-center gap-2">
                 <Button
+                  size="sm"
                   variant="primary"
                   icon={<IconPlay size={14} />}
                   onClick={handlePlayAll}
@@ -147,7 +148,8 @@ export function CollectionDetailModal({
                 </Button>
 
                 <Button
-                  variant="secondary"
+                  size="sm"
+                  variant="glass"
                   icon={isSaved ? <IconCheck size={14} className="text-[var(--accent)]" /> : <IconLibrary size={14} />}
                   onClick={() => void handleSaveToLibrary()}
                   loading={saving}
@@ -158,7 +160,8 @@ export function CollectionDetailModal({
                 </Button>
 
                 <Button
-                  variant="secondary"
+                  size="sm"
+                  variant="glass"
                   icon={<IconDownload size={14} />}
                   onClick={handleDownload}
                   disabled={tracks.length === 0}
@@ -174,11 +177,11 @@ export function CollectionDetailModal({
           {selected.size > 0 ? (
             <SelectionBar
               total={tracks.length}
-              selectedCount={selected.size}
+              selected={selected.size}
               onSelectAll={() => setSelected(new Set(tracks.map((t) => trackKey(t))))}
               onClear={() => setSelected(new Set())}
               actions={
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <Button
                     size="sm"
                     variant="primary"

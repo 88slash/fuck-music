@@ -67,7 +67,10 @@ export function Button({
       type="button"
       disabled={isDisabled}
       className={cx(
-        'inline-flex shrink-0 items-center justify-center font-medium transition-all duration-150 select-none',
+        /(?:^|\s)(hidden|block|inline-block|flex|inline-flex|grid)(?:\s|$)/.test(className ?? '')
+          ? ''
+          : 'inline-flex',
+        'shrink-0 items-center justify-center font-medium transition-all duration-150 select-none',
         'active:scale-[0.98]',
         SIZE_CLASS[size],
         variantStyle[variant],
@@ -140,12 +143,12 @@ export function Input({
         'glass relative flex items-center transition-all duration-200 ease-spring',
         glow ? 'focus-glow' : 'focus-within:[border-color:var(--glass-border-strong)]',
         sizeVariant === 'xl'
-          ? 'h-15 rounded-full px-6 gap-3'
+          ? 'h-14 sm:h-15 rounded-full px-4 sm:px-6 gap-2.5 sm:gap-3'
           : sizeVariant === 'lg'
-            ? 'h-13 rounded-full px-5 gap-3'
+            ? 'h-12 sm:h-13 rounded-full px-4 sm:px-5 gap-2.5 sm:gap-3'
             : sizeVariant === 'sm'
               ? 'h-7 rounded-full px-2.5 gap-2'
-              : 'h-9 rounded-full px-4 gap-3',
+              : 'h-9 rounded-full px-3.5 sm:px-4 gap-2.5 sm:gap-3',
         className,
       )}
     >
@@ -360,12 +363,12 @@ export function SectionTitle({
   action?: ReactNode;
 }): React.ReactElement {
   return (
-    <div className="mb-3 flex items-start justify-between gap-3">
-      <div className="min-w-0 flex-1">
+    <div className="mb-3 flex flex-wrap items-start justify-between gap-x-3 gap-y-2.5">
+      <div className="min-w-[160px] flex-1">
         <h2 className="text-[13px] font-semibold tracking-wide">{children}</h2>
         {hint ? <p className="text-faint mt-0.5 text-[11.5px] leading-snug">{hint}</p> : null}
       </div>
-      {action ? <div className="shrink-0">{action}</div> : null}
+      {action ? <div className="max-w-full shrink-0">{action}</div> : null}
     </div>
   );
 }
@@ -533,13 +536,13 @@ export function ToastProvider({ children }: { children: ReactNode }): React.Reac
   return (
     <ToastContext.Provider value={apiValue}>
       {children}
-      <div className="pointer-events-none fixed top-[68px] left-1/2 z-100 flex -translate-x-1/2 flex-col items-center gap-2 px-4 max-w-[90vw]">
+      <div className="pointer-events-none fixed top-[64px] sm:top-[68px] left-1/2 z-100 flex w-full max-w-[92vw] -translate-x-1/2 flex-col items-center gap-2 px-3 sm:px-4">
         {items.map((t) => (
           <div
             key={t.id}
             className={cx(
-              'glass-strong animate-fade-down pointer-events-auto flex items-center gap-2.5 shadow-2xl border border-white/10 text-white select-none',
-              t.detail ? 'rounded-[16px] px-4 py-2.5 items-start max-w-md w-full' : 'rounded-full px-4 py-2 w-auto',
+              'glass-strong animate-fade-down pointer-events-auto flex items-center gap-2.5 shadow-2xl select-none',
+              t.detail ? 'rounded-[16px] px-4 py-2.5 items-start max-w-md w-full' : 'rounded-2xl sm:rounded-full px-4 py-2 w-auto max-w-md',
             )}
             style={{
               backdropFilter: 'blur(24px) saturate(180%)',
@@ -551,7 +554,7 @@ export function ToastProvider({ children }: { children: ReactNode }): React.Reac
               {icon[t.kind]}
             </span>
             <div className="min-w-0 flex-1">
-              <div className="text-[12.5px] font-medium leading-tight whitespace-nowrap">{t.text}</div>
+              <div className="text-[12.5px] font-medium leading-tight break-words sm:whitespace-nowrap">{t.text}</div>
               {t.detail ? (
                 <div className="text-dim mt-0.5 text-[11.5px] leading-snug whitespace-normal">{t.detail}</div>
               ) : null}
@@ -625,17 +628,17 @@ export function Modal({
         )}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between gap-4 border-b px-5 py-3.5 hairline">
-          <h3 id={titleId} className="text-[14px] font-semibold">
+        <div className="flex items-center justify-between gap-4 border-b px-4 sm:px-5 py-3 sm:py-3.5 hairline">
+          <h3 id={titleId} className="min-w-0 truncate-1 text-[14px] font-semibold">
             {title}
           </h3>
           <IconButton size="sm" label="关闭" onClick={onClose}>
             <IconClose size={15} />
           </IconButton>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 sm:px-5 py-3.5 sm:py-4">{children}</div>
         {footer ? (
-          <div className="flex items-center justify-end gap-2 border-t px-5 py-3.5 hairline">{footer}</div>
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t px-4 sm:px-5 py-3 sm:py-3.5 hairline">{footer}</div>
         ) : null}
       </div>
     </div>,
@@ -718,10 +721,10 @@ export function ConfirmModal({
           </div>
 
           <div className="min-w-0 flex-1 pt-0.5">
-            <h3 id={titleId} className="text-[15.5px] font-bold tracking-tight text-white/95">
+            <h3 id={titleId} className="text-[15.5px] font-bold tracking-tight">
               {title}
             </h3>
-            <div className="text-dim mt-2 text-[13px] leading-relaxed text-white/70">
+            <div className="text-dim mt-2 text-[13px] leading-relaxed">
               {message}
             </div>
           </div>
@@ -796,15 +799,23 @@ export function Tag({
   children,
   color,
   title,
+  className,
 }: {
   children: ReactNode;
   color?: string;
   title?: string;
+  className?: string;
 }): React.ReactElement {
   return (
     <span
       title={title}
-      className="inline-flex h-4.5 shrink-0 items-center rounded-[5px] border px-1.5 text-[10.5px] leading-none font-medium"
+      className={cx(
+        /(?:^|\s)(hidden|block|inline-block|flex|inline-flex|grid)(?:\s|$)/.test(className ?? '')
+          ? ''
+          : 'inline-flex',
+        'h-4.5 shrink-0 items-center rounded-[5px] border px-1.5 text-[10.5px] leading-none font-medium',
+        className,
+      )}
       style={{
         color: color ?? 'var(--text-tertiary)',
         borderColor: color ? `color-mix(in srgb, ${color} 32%, transparent)` : 'var(--glass-border)',

@@ -129,19 +129,19 @@ export function PlayerBar({ onRequestDownload }: PlayerBarProps): React.ReactEle
       {/* 浮动吸底毛玻璃大胶囊播放条 */}
       <div
         id="fm-player-bar"
-        className="fixed bottom-[calc(4.2rem+env(safe-area-inset-bottom,0px))] md:bottom-3.5 left-1/2 -translate-x-1/2 z-40 w-[95%] max-w-[1240px] select-none pointer-events-auto animate-fade-up"
+        className="fixed bottom-[calc(4.6rem+env(safe-area-inset-bottom,0px))] md:bottom-3.5 left-1/2 -translate-x-1/2 z-40 w-[95%] max-w-[1240px] select-none pointer-events-auto animate-fade-up"
       >
         <div
-          className="glass relative flex items-center justify-between gap-3 md:gap-4 rounded-full px-3.5 md:px-4 py-2 md:py-2.5 shadow-2xl transition-all duration-300"
+          className="glass relative flex items-center justify-between gap-2.5 md:gap-4 overflow-hidden rounded-full px-3 md:px-4 py-2 md:py-2.5 shadow-2xl transition-all duration-300"
           style={{
-            background: 'var(--glass-bg)',
+            background: 'var(--panel-bg)',
             backdropFilter: 'blur(28px) saturate(190%)',
             WebkitBackdropFilter: 'blur(28px) saturate(190%)',
-            boxShadow: '0 16px 40px -10px rgba(0, 0, 0, 0.5), 0 0 0 1px var(--glass-border-strong)',
+            boxShadow: '0 16px 40px -10px rgba(0, 0, 0, 0.38), 0 0 0 1px var(--glass-border-strong)',
           }}
         >
           {/* 移动端专属微型顶部播放进度条 */}
-          <div className="md:hidden absolute top-0 inset-x-4 h-[2px] bg-white/10 rounded-full overflow-hidden">
+          <div className="md:hidden absolute top-0 inset-x-7 h-[2px] bg-[var(--glass-border)] rounded-full overflow-hidden">
             <div
               className="h-full bg-[var(--accent)] transition-all duration-100 rounded-full"
               style={{ width: `${progressPercent}%` }}
@@ -188,7 +188,7 @@ export function PlayerBar({ onRequestDownload }: PlayerBarProps): React.ReactEle
             {/* 标题、歌手与音质小标 */}
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
-                <span className="truncate-1 text-[13px] md:text-[13.5px] font-bold tracking-tight text-white/95 group-hover/info:text-white transition-colors">
+                <span className="truncate-1 text-[13px] md:text-[13.5px] font-bold tracking-tight text-[var(--text-primary)] transition-colors">
                   {currentTrack?.title || '未选择曲目'}
                 </span>
                 {meta ? (
@@ -202,7 +202,7 @@ export function PlayerBar({ onRequestDownload }: PlayerBarProps): React.ReactEle
                   </Tag>
                 ) : null}
               </div>
-              <div className="text-faint truncate-1 mt-0.5 text-[11px] md:text-[11.5px] text-white/60">
+              <div className="text-dim truncate-1 mt-0.5 text-[11px] md:text-[11.5px]">
                 {currentTrack ? artistsToString(currentTrack.artists) : '点击列表曲目即可播放'}
                 {currentTrack?.album ? <span className="opacity-70 hidden sm:inline"> · {currentTrack.album}</span> : null}
               </div>
@@ -400,7 +400,6 @@ export function PlayerBar({ onRequestDownload }: PlayerBarProps): React.ReactEle
               size="sm"
               label={isPlaying ? '暂停' : '播放'}
               onClick={togglePlay}
-              className="text-white"
             >
               {isLoading ? (
                 <IconSpinner size={16} />
@@ -416,7 +415,7 @@ export function PlayerBar({ onRequestDownload }: PlayerBarProps): React.ReactEle
               label="下一首"
               onClick={next}
               disabled={queue.length === 0}
-              className="text-white/80"
+              className="text-dim"
             >
               <IconNext size={16} />
             </IconButton>
@@ -425,7 +424,7 @@ export function PlayerBar({ onRequestDownload }: PlayerBarProps): React.ReactEle
               size="sm"
               label="播放列表"
               onClick={() => setDrawerOpen((v) => !v)}
-              className={cx('text-white/75', drawerOpen && 'text-[var(--accent)]')}
+              className={cx('text-dim', drawerOpen && 'text-[var(--accent)]')}
             >
               <IconListMusic size={16} />
             </IconButton>
@@ -477,19 +476,19 @@ export function PlaylistDrawer({
   return (
     <div
       ref={containerRef}
-      className="glass fixed bottom-[86px] right-4 sm:right-6 md:right-8 z-50 flex w-[390px] max-w-[92vw] max-h-[calc(100vh-106px)] sm:max-h-[520px] flex-col rounded-[22px] p-3.5 shadow-2xl animate-fade-up pointer-events-auto select-none"
+      className="glass fixed bottom-[calc(8.85rem+env(safe-area-inset-bottom,0px))] md:bottom-[86px] left-1/2 -translate-x-1/2 sm:left-auto sm:translate-x-0 sm:right-6 md:right-8 z-50 flex w-[92vw] sm:w-[390px] max-w-[420px] max-h-[calc(100dvh-10.35rem)] sm:max-h-[520px] flex-col rounded-[22px] p-3.5 shadow-2xl animate-fade-up pointer-events-auto select-none"
       style={{
-        background: 'var(--glass-bg)',
+        background: 'var(--panel-bg)',
         backdropFilter: 'blur(30px) saturate(190%)',
         WebkitBackdropFilter: 'blur(30px) saturate(190%)',
-        boxShadow: '0 24px 60px -12px rgba(0, 0, 0, 0.75), 0 0 0 1px var(--glass-border-strong)',
+        boxShadow: '0 24px 60px -12px rgba(0, 0, 0, 0.55), 0 0 0 1px var(--glass-border-strong)',
       }}
     >
       {/* 抽屉标题与操作栏 */}
-      <div className="flex items-center justify-between pb-2.5 border-b border-white/10 px-1">
+      <div className="flex items-center justify-between pb-2.5 border-b hairline px-1">
         <div className="flex items-center gap-2">
-          <span className="text-[14px] font-bold text-white/95">播放队列</span>
-          <span className="tnum rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-semibold text-white/70">
+          <span className="text-[14px] font-bold">播放队列</span>
+          <span className="tnum rounded-full bg-[var(--glass-bg-hover)] px-2 py-0.5 text-[11px] font-semibold text-dim">
             {queue.length} 首
           </span>
         </div>
@@ -513,7 +512,7 @@ export function PlaylistDrawer({
       {/* 队列歌曲滚动列表 */}
       <div className="min-h-0 flex-1 overflow-y-auto py-1 pb-3 space-y-0.5 pr-0.5">
         {queue.length === 0 ? (
-          <div className="py-12 text-center text-white/40 text-[12.5px]">
+          <div className="py-12 text-center text-faint text-[12.5px]">
             播放队列为空，请在搜索页或歌单中点播歌曲
           </div>
         ) : (
@@ -528,8 +527,8 @@ export function PlaylistDrawer({
                 className={cx(
                   'group flex items-center justify-between gap-2.5 rounded-[12px] px-2.5 py-2 cursor-pointer transition-all duration-150',
                   isCur
-                    ? 'bg-white/15 text-white font-medium shadow-sm'
-                    : 'text-white/80 hover:bg-white/10 hover:text-white',
+                    ? 'bg-[var(--glass-bg-active)] font-medium shadow-xs'
+                    : 'text-dim hover:bg-[var(--glass-bg-hover)] hover:text-[var(--text-primary)]',
                 )}
               >
                 {/* 序号 / 正在播放波形动画 */}
@@ -537,10 +536,10 @@ export function PlaylistDrawer({
                   {isCur ? (
                     <EqualizerBars />
                   ) : (
-                    <span className="tnum text-faint text-[11px] group-hover:hidden">{idx + 1}</span>
+                    <span className="tnum text-faint text-[11px] sm:group-hover:hidden">{idx + 1}</span>
                   )}
                   {!isCur ? (
-                    <span className="hidden text-white group-hover:inline-block">
+                    <span className="hidden sm:group-hover:inline-block">
                       <IconPlay size={12} />
                     </span>
                   ) : null}
@@ -548,10 +547,10 @@ export function PlaylistDrawer({
 
                 {/* 歌曲与歌手 */}
                 <div className="min-w-0 flex-1">
-                  <div className="truncate-1 text-[13px] leading-tight">
+                  <div className={cx('truncate-1 text-[13px] leading-tight', isCur && 'text-[var(--text-primary)]')}>
                     {track.title}
                   </div>
-                  <div className="text-faint truncate-1 mt-0.5 text-[11px] opacity-70">
+                  <div className="text-faint truncate-1 mt-0.5 text-[11px]">
                     {artistsToString(track.artists)}
                   </div>
                 </div>
@@ -565,7 +564,7 @@ export function PlaylistDrawer({
 
                 {/* 时长与删除 */}
                 <div className="flex shrink-0 items-center gap-1.5">
-                  <span className="tnum text-faint text-[11px] group-hover:hidden">
+                  <span className="tnum text-faint text-[11px] sm:group-hover:hidden">
                     {formatDuration(track.durationMs)}
                   </span>
                   <button
@@ -574,7 +573,7 @@ export function PlaylistDrawer({
                       e.stopPropagation();
                       onRemove(idx);
                     }}
-                    className="text-faint hover:text-[var(--danger)] hidden p-1 group-hover:block transition-colors"
+                    className="text-faint hover:text-[var(--danger)] p-1 sm:hidden sm:group-hover:block transition-colors"
                     aria-label="从队列移除"
                   >
                     <IconClose size={12} />

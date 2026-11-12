@@ -279,25 +279,27 @@ export function ImportView({
                 placeholder={'周杰伦 - 晴天\n五月天 - 倔强\n《告白气球》- 周杰伦\n林俊杰\t不为谁而作的歌\t新地球'}
                 aria-label="歌名列表"
               />
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                <Select
-                  value={order}
-                  onChange={setOrder}
-                  ariaLabel="字段顺序"
-                  options={[
-                    { value: 'auto', label: '自动判断顺序' },
-                    { value: 'artist-title', label: '歌手在前' },
-                    { value: 'title-artist', label: '歌名在前' },
-                  ]}
-                />
-                <Input
-                  className="w-44"
-                  value={textName}
-                  onChange={(e) => setTextName(e.target.value)}
-                  placeholder="歌单名（可留空）"
-                  aria-label="歌单名"
-                />
-                <div className="ml-auto flex gap-2">
+              <div className="mt-3 flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  <Select
+                    value={order}
+                    onChange={setOrder}
+                    ariaLabel="字段顺序"
+                    options={[
+                      { value: 'auto', label: '自动判断顺序' },
+                      { value: 'artist-title', label: '歌手在前' },
+                      { value: 'title-artist', label: '歌名在前' },
+                    ]}
+                  />
+                  <Input
+                    className="min-w-0 flex-1 sm:flex-none sm:w-44"
+                    value={textName}
+                    onChange={(e) => setTextName(e.target.value)}
+                    placeholder="歌单名（可留空）"
+                    aria-label="歌单名"
+                  />
+                </div>
+                <div className="flex justify-end gap-2 sm:ml-auto">
                   <Button disabled={!text.trim() || busy} onClick={() => void runTextImport(false)}>
                     只预览
                   </Button>

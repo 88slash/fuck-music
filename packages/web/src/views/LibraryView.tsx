@@ -383,7 +383,7 @@ export function LibraryView({
                   ) : null}
                 </div>
 
-                <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                <div className="flex w-full sm:w-auto flex-wrap items-center gap-1.5">
                   <Button
                     icon={<IconPlay size={14} />}
                     onClick={() => {
@@ -506,7 +506,7 @@ export function LibraryView({
                             </button>
                           ) : null
                         }
-                        className="w-36 sm:w-52 transition-all focus-within:w-60"
+                        className="w-36 sm:w-52 transition-all sm:focus-within:w-60"
                         aria-label="搜索歌单内歌曲"
                       />
                     </div>

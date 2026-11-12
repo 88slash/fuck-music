@@ -319,12 +319,12 @@ export function FullscreenPlayer({
       </div>
 
       {/* 2. 顶部导航与收起区 */}
-      <header className="relative z-10 flex h-14 sm:h-16 shrink-0 items-center justify-between px-4 sm:px-6 lg:px-12 pt-[env(safe-area-inset-top,0px)]">
+      <header className="relative z-10 flex h-14 sm:h-16 shrink-0 items-center justify-between gap-2 px-4 sm:px-6 lg:px-12 pt-[env(safe-area-inset-top,0px)]">
         {/* 左侧：收起播放器大胶囊 */}
         <button
           type="button"
           onClick={onClose}
-          className="glass group flex h-9.5 items-center gap-2 rounded-full px-3.5 text-[13px] font-medium transition-all duration-200 hover:scale-105 active:scale-95 text-white/80 hover:text-white"
+          className="glass group flex h-9 sm:h-9.5 shrink-0 items-center gap-2 rounded-full px-3 sm:px-3.5 text-[13px] font-medium transition-all duration-200 hover:scale-105 active:scale-95 text-white/80 hover:text-white"
           title="收起全屏播放器 (Esc)"
         >
           <IconChevronDown size={18} className="transition-transform group-hover:translate-y-0.5" />
@@ -332,23 +332,23 @@ export function FullscreenPlayer({
         </button>
 
         {/* 中间：专辑与音质信息小标 */}
-        <div className="flex items-center gap-2 text-center text-[12.5px] font-medium text-white/60 truncate-1 max-w-[50vw]">
+        <div className="flex min-w-0 flex-1 items-center justify-center gap-1.5 sm:gap-2 px-1 text-center text-[12px] sm:text-[12.5px] font-medium text-white/60">
           {currentTrack?.album ? (
-            <span className="truncate-1">专辑：{currentTrack.album}</span>
+            <span className="truncate-1 min-w-0">专辑：{currentTrack.album}</span>
           ) : (
-            <span>正在播放</span>
+            <span className="truncate-1">正在播放</span>
           )}
           {resolvedSource ? (
-            <span className="tnum rounded-full bg-white/10 px-2 py-0.5 text-[10.5px] text-white/75 font-semibold">
+            <span className="tnum shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-[10px] sm:text-[10.5px] text-white/75 font-semibold">
               {resolvedSource.quality.toUpperCase()} · {resolvedSource.format.toUpperCase()}
             </span>
           ) : null}
         </div>
 
         {/* 右侧：关闭按钮与快捷操作 */}
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           {meta ? (
-            <Tag color={meta.color}>
+            <Tag color={meta.color} className="hidden sm:inline-flex">
               {meta.name}
             </Tag>
           ) : null}
@@ -360,20 +360,20 @@ export function FullscreenPlayer({
           >
             {isFullscreen ? <IconMinimize size={18} /> : <IconMaximize size={18} />}
           </IconButton>
-          <IconButton size="sm" label="收起播放器" onClick={onClose} className="text-white/70 hover:text-white">
+          <IconButton size="sm" label="收起播放器" onClick={onClose} className="hidden sm:inline-flex text-white/70 hover:text-white">
             <IconChevronDown size={20} />
           </IconButton>
         </div>
       </header>
 
       {/* 3. 核心展示区域：左侧大封面与歌曲信息，右侧 Apple Music 动态歌词 */}
-      <main className="relative z-10 mx-auto flex w-full max-w-[1400px] min-h-0 flex-1 flex-col lg:flex-row items-center justify-center gap-4 sm:gap-8 lg:gap-16 px-4 sm:px-6 lg:px-12 py-2 overflow-hidden">
+      <main className="relative z-10 mx-auto flex w-full max-w-[1400px] min-h-0 flex-1 flex-col lg:flex-row items-center justify-center gap-3 sm:gap-8 lg:gap-16 px-4 sm:px-6 lg:px-12 py-1.5 sm:py-2 overflow-hidden">
         {/* 左栏：拟物大封面 + 歌曲信息 */}
-        <section className="flex flex-col items-center lg:items-start text-center lg:text-left shrink-0 w-full max-w-[180px] sm:max-w-[280px] lg:max-w-[440px]">
+        <section className="flex flex-col items-center lg:items-start text-center lg:text-left shrink-0 w-full max-w-md lg:max-w-[440px]">
           {/* 大封面 */}
           <div
             className={cx(
-              'relative aspect-square w-full rounded-[20px] sm:rounded-[28px] overflow-hidden transition-all duration-700 select-none ring-1 ring-white/15',
+              'relative aspect-square w-full max-w-[168px] sm:max-w-[280px] lg:max-w-full rounded-[20px] sm:rounded-[28px] overflow-hidden transition-all duration-700 select-none ring-1 ring-white/15',
               isPlaying ? 'scale-100' : 'scale-[0.94] opacity-90',
             )}
             style={{
@@ -616,9 +616,9 @@ export function FullscreenPlayer({
           </div>
 
           {/* 按钮群组：模式、上一曲、播放/暂停、下一曲、倍速、音量、队列 */}
-          <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center justify-between gap-2 sm:gap-4">
             {/* 左侧：播放模式与倍速 */}
-            <div className="flex items-center gap-2">
+            <div className="flex shrink-0 items-center gap-1 sm:gap-2">
               <IconButton
                 size="md"
                 label={
@@ -632,18 +632,18 @@ export function FullscreenPlayer({
                 className="text-white/70 hover:text-white"
               >
                 {mode === 'single-loop' ? (
-                  <IconRepeatOne size={19} className="text-[var(--accent)]" />
+                  <IconRepeatOne size={18} className="text-[var(--accent)] sm:size-[19px]" />
                 ) : mode === 'shuffle' ? (
-                  <IconShuffle size={19} className="text-[var(--accent)]" />
+                  <IconShuffle size={18} className="text-[var(--accent)] sm:size-[19px]" />
                 ) : (
-                  <IconRepeat size={19} />
+                  <IconRepeat size={18} className="sm:size-[19px]" />
                 )}
               </IconButton>
 
               <button
                 type="button"
                 onClick={cycleSpeed}
-                className="tnum rounded-full bg-white/10 px-3 py-1 text-[12px] font-bold text-white/80 hover:bg-white/15 hover:text-white transition-colors"
+                className="tnum rounded-full bg-white/10 px-2.5 sm:px-3 py-1 text-[11.5px] sm:text-[12px] font-bold text-white/80 hover:bg-white/15 hover:text-white transition-colors"
                 title="调整播放倍速"
               >
                 {playbackRate}x
@@ -651,21 +651,21 @@ export function FullscreenPlayer({
             </div>
 
             {/* 中间核心控制器：上一曲、大播放/暂停键、下一曲 */}
-            <div className="flex items-center gap-5 sm:gap-7">
+            <div className="flex shrink-0 items-center gap-2 sm:gap-6 lg:gap-7">
               <button
                 type="button"
                 onClick={prev}
                 aria-label="上一曲"
-                className="flex size-11 items-center justify-center rounded-full text-white/70 hover:text-white hover:bg-white/10 active:bg-white/15 transition-all duration-200 active:scale-90 cursor-pointer"
+                className="flex size-10 sm:size-11 items-center justify-center rounded-full text-white/70 hover:text-white hover:bg-white/10 active:bg-white/15 transition-all duration-200 active:scale-90 cursor-pointer"
               >
-                <IconPrev size={22} />
+                <IconPrev size={20} className="sm:size-[22px]" />
               </button>
 
               <button
                 type="button"
                 onClick={togglePlay}
                 aria-label={isPlaying ? '暂停' : '播放'}
-                className="group relative flex size-14 sm:size-15 items-center justify-center rounded-full text-white backdrop-blur-2xl border border-white/30 hover:border-white/50 transition-all duration-300 ease-spring hover:scale-108 active:scale-95 cursor-pointer ring-4 ring-white/10 hover:ring-white/20"
+                className="group relative flex size-12 sm:size-15 items-center justify-center rounded-full text-white backdrop-blur-2xl border border-white/30 hover:border-white/50 transition-all duration-300 ease-spring hover:scale-108 active:scale-95 cursor-pointer ring-4 ring-white/10 hover:ring-white/20"
                 style={{
                   background: 'radial-gradient(circle at 35% 28%, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0.14))',
                   boxShadow: isPlaying
@@ -674,11 +674,11 @@ export function FullscreenPlayer({
                 }}
               >
                 {isLoading ? (
-                  <IconSpinner size={24} className="text-white" />
+                  <IconSpinner size={22} className="text-white sm:size-[24px]" />
                 ) : isPlaying ? (
-                  <IconPause size={24} className="drop-shadow-[0_2px_6px_rgba(0,0,0,0.35)]" />
+                  <IconPause size={22} className="sm:size-[24px] drop-shadow-[0_2px_6px_rgba(0,0,0,0.35)]" />
                 ) : (
-                  <IconPlay size={24} className="ml-1 drop-shadow-[0_2px_6px_rgba(0,0,0,0.35)]" />
+                  <IconPlay size={22} className="ml-0.5 sm:ml-1 sm:size-[24px] drop-shadow-[0_2px_6px_rgba(0,0,0,0.35)]" />
                 )}
               </button>
 
@@ -686,14 +686,14 @@ export function FullscreenPlayer({
                 type="button"
                 onClick={next}
                 aria-label="下一曲"
-                className="flex size-11 items-center justify-center rounded-full text-white/70 hover:text-white hover:bg-white/10 active:bg-white/15 transition-all duration-200 active:scale-90 cursor-pointer"
+                className="flex size-10 sm:size-11 items-center justify-center rounded-full text-white/70 hover:text-white hover:bg-white/10 active:bg-white/15 transition-all duration-200 active:scale-90 cursor-pointer"
               >
-                <IconNext size={22} />
+                <IconNext size={20} className="sm:size-[22px]" />
               </button>
             </div>
 
             {/* 右侧：音量调节与播放队列入口 */}
-            <div className="flex items-center gap-3">
+            <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
               {/* 音量控制 */}
               <div className="hidden sm:flex items-center gap-2">
                 <IconButton
@@ -724,7 +724,7 @@ export function FullscreenPlayer({
                 onClick={() => setDrawerOpen(!drawerOpen)}
                 aria-label="查看播放队列"
                 className={cx(
-                  'flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] font-semibold transition-all',
+                  'flex items-center gap-1.5 rounded-full px-2.5 sm:px-3 py-1.5 text-[12px] font-semibold transition-all',
                   drawerOpen
                     ? 'bg-[var(--accent)] text-white shadow-md'
                     : 'bg-white/10 text-white/80 hover:bg-white/15 hover:text-white',
@@ -734,12 +734,12 @@ export function FullscreenPlayer({
                 <span className="tnum text-[11.5px] font-bold">{queue.length}</span>
               </button>
 
-              {/* 浏览器全屏 */}
+              {/* 浏览器全屏（移动端已在顶部 header 提供，此处避免底部按钮溢出） */}
               <IconButton
                 size="sm"
                 label={isFullscreen ? '退出浏览器全屏' : '浏览器全屏'}
                 onClick={() => void toggleFullscreen()}
-                className="text-white/70 hover:text-white"
+                className="hidden sm:inline-flex text-white/70 hover:text-white"
               >
                 {isFullscreen ? <IconMinimize size={18} /> : <IconMaximize size={18} />}
               </IconButton>

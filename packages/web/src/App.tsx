@@ -334,7 +334,7 @@ export function App(): React.ReactElement {
         key={tab}
         className={cx(
           'relative z-10 mx-auto min-h-0 w-full max-w-[1600px] flex-1 px-3 sm:px-4 animate-fade-in transition-all duration-200',
-          currentTrack || queue.length > 0 ? 'pb-38 md:pb-24' : 'pb-20 md:pb-4',
+          currentTrack || queue.length > 0 ? 'pb-40 md:pb-24' : 'pb-22 md:pb-4',
         )}
       >
         {tab === 'search' ? (
@@ -357,42 +357,75 @@ export function App(): React.ReactElement {
         )}
       </main>
 
-      {/* 移动端专属吸底毛玻璃导航栏 */}
-      <nav
-        className="md:hidden fixed bottom-0 inset-x-0 z-40 glass border-t border-[var(--glass-border)] bg-[var(--bg-elevated)]/90 backdrop-blur-2xl px-1.5 pt-1.5 pb-[max(0.6rem,env(safe-area-inset-bottom,0px))] flex items-center justify-around select-none shadow-[0_-8px_30px_rgba(0,0,0,0.3)] transition-all"
-        aria-label="移动端底部导航"
-      >
-        {TABS.map((t) => {
-          const isTasks = t.id === 'tasks';
-          const active = tab === t.id;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => switchTab(t.id)}
-              className={cx(
-                'flex flex-col items-center justify-center flex-1 py-1 rounded-xl transition-all duration-150 cursor-pointer active:scale-90 relative',
-                active ? 'text-[var(--accent)] font-semibold' : 'text-dim hover:text-normal',
-              )}
-            >
-              <span className="relative flex items-center justify-center size-5.5">
-                {t.icon}
-                {isTasks && summary.hasActivity ? (
-                  <span className="absolute -top-1 -right-1 flex size-2">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[var(--accent)] opacity-75" />
-                    <span className="relative inline-flex rounded-full size-2 bg-[var(--accent)]" />
+      {/* 移动端专属悬浮全圆角毛玻璃胶囊导航栏 */}
+      <div className="md:hidden fixed bottom-[max(0.65rem,env(safe-area-inset-bottom,0px))] left-1/2 -translate-x-1/2 z-40 w-[95%] max-w-[440px] select-none pointer-events-auto animate-fade-up">
+        <nav
+          className="glass nav-pill-shadow relative flex items-center gap-1 rounded-full border border-[var(--glass-border-strong)] p-1.5 transition-all"
+          style={{
+            background: 'var(--panel-bg)',
+            backdropFilter: 'blur(28px) saturate(190%)',
+            WebkitBackdropFilter: 'blur(28px) saturate(190%)',
+          }}
+          aria-label="移动端底部导航"
+        >
+          {TABS.map((t) => {
+            const isTasks = t.id === 'tasks';
+            const active = tab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => switchTab(t.id)}
+                title={t.label}
+                aria-label={t.label}
+                aria-current={active ? 'page' : undefined}
+                className={cx(
+                  'group relative flex h-10.5 items-center justify-center rounded-full border transition-all duration-300 ease-spring cursor-pointer active:scale-95',
+                  active
+                    ? 'flex-[1.9] px-3 border-[var(--accent)]/30 bg-[var(--accent-soft)] text-[var(--accent)]'
+                    : 'flex-1 px-0 border-transparent text-dim hover:text-normal hover:bg-[var(--glass-bg-hover)]',
+                )}
+                style={
+                  active
+                    ? {
+                        boxShadow: 'inset 0 1px 0 rgb(255 255 255 / 0.16), 0 4px 16px -4px var(--accent-soft)',
+                      }
+                    : undefined
+                }
+              >
+                <span
+                  className={cx(
+                    'relative flex size-5 shrink-0 items-center justify-center transition-transform duration-200 ease-spring',
+                    active ? 'scale-105' : 'opacity-85 group-hover:opacity-100',
+                  )}
+                >
+                  {t.icon}
+                  {isTasks && summary.hasActivity ? (
+                    <span className="absolute -top-0.5 -right-1 flex size-2">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[var(--accent)] opacity-75" />
+                      <span className="relative inline-flex rounded-full size-2 bg-[var(--accent)]" />
+                    </span>
+                  ) : isTasks && summary.failed > 0 ? (
+                    <span className="absolute -top-1 -right-1.5 flex size-3.5 items-center justify-center rounded-full bg-[var(--danger)] text-[8.5px] font-bold text-white">
+                      {summary.failed}
+                    </span>
+                  ) : null}
+                </span>
+                <span
+                  className={cx(
+                    'grid overflow-hidden transition-[grid-template-columns,opacity,margin] duration-300 ease-spring',
+                    active ? 'ml-1.5 grid-cols-[1fr] opacity-100' : 'ml-0 grid-cols-[0fr] opacity-0',
+                  )}
+                >
+                  <span className="min-w-0 whitespace-nowrap text-[12px] font-semibold leading-none tracking-tight">
+                    {t.label}
                   </span>
-                ) : isTasks && summary.failed > 0 ? (
-                  <span className="absolute -top-1.5 -right-2 flex size-3.5 items-center justify-center rounded-full bg-[var(--danger)] text-[8.5px] font-bold text-white">
-                    {summary.failed}
-                  </span>
-                ) : null}
-              </span>
-              <span className="text-[10.5px] mt-0.5 tracking-tight">{t.label}</span>
-            </button>
-          );
-        })}
-      </nav>
+                </span>
+              </button>
+            );
+          })}
+        </nav>
+      </div>
 
       {/* 批量下载确认 */}
       <BatchDownloadDialog

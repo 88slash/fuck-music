@@ -97,7 +97,7 @@ export function TrackList({
             key={key}
             role="listitem"
             className={cx(
-              'glass-row group relative flex items-center gap-3 rounded-[11px] px-2.5 py-1.5 transition-all duration-150',
+              'glass-row group relative flex items-center gap-2 sm:gap-3 rounded-[11px] px-1.5 sm:px-2.5 py-1.5 transition-all duration-150',
               isSelected && 'selected-mark',
               isCurrent && 'border-l-2 border-l-[var(--accent)] bg-[var(--accent-soft)]',
             )}
@@ -112,7 +112,7 @@ export function TrackList({
           >
             {/* 序号 / 复选框：同一个位置，hover 时序号变复选框，正在播放显示波形动画 */}
             {selectable ? (
-              <span className="relative flex w-7 shrink-0 items-center justify-center">
+              <span className="relative flex w-5 sm:w-7 shrink-0 items-center justify-center">
                 {isCurrent && isPlaying ? (
                   <span className="flex items-end gap-0.5 h-2.5 group-hover:opacity-0 transition-opacity">
                     <span className="w-0.5 rounded-full bg-[var(--accent)] animate-[bounce_0.6s_infinite_ease-in-out]" />
@@ -148,7 +148,7 @@ export function TrackList({
                 </span>
               </span>
             ) : showIndex ? (
-              <span className="tnum text-faint w-7 shrink-0 text-center text-[11.5px]">{index + 1}</span>
+              <span className="tnum text-faint w-5 sm:w-7 shrink-0 text-center text-[11.5px]">{index + 1}</span>
             ) : null}
 
             {/* 封面 */}
@@ -156,8 +156,8 @@ export function TrackList({
 
             {/* 主信息 */}
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5">
-                <span className="truncate-1 text-[13px]">{track.title}</span>
+              <div className="flex items-center gap-1 sm:gap-1.5">
+                <span className="truncate-1 min-w-0 text-[13px]">{track.title}</span>
                 {track.unavailable ? (
                   <Tag color="var(--danger)" title="平台标记为无版权或已下架">
                     无版权
@@ -184,7 +184,7 @@ export function TrackList({
             {/* 行内操作：移动端始终可见，桌面端 hover 或当前播放时浮现 */}
             <div
               className={cx(
-                'flex shrink-0 items-center gap-0.5 transition-opacity focus-within:opacity-100',
+                'flex shrink-0 items-center gap-0 sm:gap-0.5 [&>button]:size-6 sm:[&>button]:size-7 transition-opacity focus-within:opacity-100',
                 isCurrent ? 'opacity-100' : 'opacity-90 sm:opacity-0 sm:group-hover:opacity-100',
               )}
               onClick={(e) => e.stopPropagation()}
@@ -316,7 +316,7 @@ export function SelectionBar({
           </>
         ) : null}
       </div>
-      {trailing ? <div className="flex items-center gap-2 shrink-0">{trailing}</div> : null}
+      {trailing ? <div className="flex max-w-full flex-wrap items-center gap-2 shrink-0">{trailing}</div> : null}
     </div>
   );
 }

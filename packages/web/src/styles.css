@@ -121,6 +121,8 @@
   /* 底色不用纯黑：带一点蓝紫，玻璃透上来才有颜色可折射 */
   --bg-base: #08080c;
   --bg-elevated: #0e0e14;
+  --surface: #16161f;
+  --panel-bg: rgb(18 18 26 / 0.88);
 
   --glass-bg: rgb(255 255 255 / 0.045);
   --glass-bg-hover: rgb(255 255 255 / 0.075);
@@ -147,6 +149,8 @@
 
   --bg-base: #f3f4f8;
   --bg-elevated: #ffffff;
+  --surface: #e8eaf2;
+  --panel-bg: rgb(255 255 255 / 0.9);
 
   /* 亮色下玻璃是「更白的白」，边框改用淡墨色，否则完全看不见 */
   --glass-bg: rgb(255 255 255 / 0.62);
@@ -226,17 +230,19 @@ select:focus {
   outline: none;
 }
 
-button {
-  font: inherit;
-  color: inherit;
-  cursor: pointer;
-}
+@layer base {
+  button {
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+  }
 
-input,
-textarea,
-select {
-  font: inherit;
-  color: inherit;
+  input,
+  textarea,
+  select {
+    font: inherit;
+    color: inherit;
+  }
 }
 
 /* 数字等宽，进度和大小才不会跳 */
