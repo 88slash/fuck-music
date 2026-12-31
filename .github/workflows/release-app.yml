@@ -17,19 +17,27 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: '3.44.2'
           cache: true
       - name: Build Windows Release
         working-directory: packages/app
+        shell: pwsh
         run: |
+          $verLine = (Select-String -Path pubspec.yaml -Pattern '^version:\s*(.+)$').Matches[0].Groups[1].Value.Trim()
+          $parts = $verLine -split '\+'
+          $appVer = $parts[0]
+          $appBuild = if ($parts.Length -gt 1 -and $parts[1]) { $parts[1] } else { '1' }
           flutter pub get
-          flutter build windows --release
+          flutter build windows --release --dart-define=FM_APP_VERSION=$appVer --dart-define=FM_BUILD_NUMBER=$appBuild
       - name: Package Windows Portable ZIP & Setup EXE
         shell: pwsh
         run: |
+          $verLine = (Select-String -Path packages/app/pubspec.yaml -Pattern '^version:\s*(.+)$').Matches[0].Groups[1].Value.Trim()
+          $appVer = ($verLine -split '\+')[0]
           New-Item -ItemType Directory -Force -Path release-artifacts | Out-Null
           Compress-Archive -Path "packages/app/build/windows/x64/runner/Release/*" -DestinationPath "release-artifacts/FuckMusic-Windows-x64-Portable.zip" -Force
           if (Get-Command iscc -ErrorAction SilentlyContinue) {
-            iscc scripts/windows-installer.iss
+            iscc "/DAppVersion=$appVer" scripts/windows-installer.iss
           }
       - uses: actions/upload-artifact@v4
         with:
@@ -43,6 +51,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: '3.44.2'
           cache: true
       - name: Build macOS ZIP/DMG & iOS Sideload IPA
         run: |
@@ -69,6 +78,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: '3.44.2'
           cache: true
       - name: Build Android Release APK
         run: |
@@ -90,6 +100,16 @@ jobs:
         with:
           path: release-artifacts
           merge-multiple: true
+      - name: Preserve signed Android APK if already uploaded to release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if gh release view "$TAG" --json assets -q '.assets[].name' 2>/dev/null | grep -qx 'FuckMusic-Android-release.apk'; then
+            echo "保留现有 Release 已上传的固定签名 Android APK，避免覆盖升级签名冲突"
+            rm -f release-artifacts/FuckMusic-Android-release.apk
+            gh release download "$TAG" -p 'FuckMusic-Android-release.apk' -D release-artifacts --clobber
+          fi
       - name: Generate update-manifest.json
         run: |
           TAG="${GITHUB_REF_NAME}"

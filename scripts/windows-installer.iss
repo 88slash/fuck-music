@@ -1,11 +1,15 @@
 ; Inno Setup 脚本：用于 GitHub Actions (windows-latest) 或本机 Windows 打包安装程序
+#ifndef AppVersion
+  #define AppVersion "1.0.3"
+#endif
+
 [Setup]
 AppName=Fuck Music
-AppVersion=1.0.0
+AppVersion={#AppVersion}
 AppPublisher=Fuck Music Studio
 DefaultDirName={autopf}\Fuck Music
 DefaultGroupName=Fuck Music
-OutputDir=..\..\release-artifacts
+OutputDir=..\release-artifacts
 OutputBaseFilename=FuckMusic-Windows-x64-Setup
 Compression=lzma2
 SolidCompression=yes

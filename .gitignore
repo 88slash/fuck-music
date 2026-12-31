@@ -4,10 +4,10 @@ dist/
 *.log
 
 # 运行期数据（下载文件、数据库、缓存）
-data/
-downloads/
-converted/
-.cache/
+/data/
+/downloads/
+/converted/
+/.cache/
 
 # 本地配置
 .env
