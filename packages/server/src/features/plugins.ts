@@ -369,12 +369,12 @@ async function runSinglePlugin(
         : await runScriptPlugin(plugin, track, quality, ctrl.signal);
 
     if (src?.url) {
-      // 对插件返回的音频直链进行轻量可用性探活（防御404死链或失效接口）
+      // 对插件返回的音频直链进行轻量可用性探活（防御404死链或试听片段）
       const probe = await request(src.url, {
         method: 'GET',
-        headers: { ...(src.headers ?? {}), range: 'bytes=0-100' },
+        headers: { ...(src.headers ?? {}), range: 'bytes=0-0' },
         retries: 0,
-        timeout: 2500,
+        timeout: 1800,
         signal: ctrl.signal,
       }).catch(() => null);
 
@@ -436,7 +436,7 @@ export async function resolveViaPlugins(
   const onParentAbort = () => masterCtrl.abort();
   signal?.addEventListener('abort', onParentAbort);
 
-  const STAGGER_MS = 300;
+  const STAGGER_MS = 100;
 
   try {
     return await new Promise<AudioSource | null>((resolve) => {

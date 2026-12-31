@@ -44,6 +44,8 @@ export const DEFAULT_DOWNLOAD_DIR = join(DATA_DIR, 'downloads');
 export const DEFAULT_CONVERT_DIR = join(DATA_DIR, 'converted');
 export const CACHE_DIR = join(DATA_DIR, 'cache');
 export const TMP_DIR = join(DATA_DIR, 'tmp');
+export const SYNC_DIR = join(DATA_DIR, 'sync');
+export const PREPARED_DIR = join(TMP_DIR, 'prepared');
 
 /** 把开头的 ~ 展开成用户主目录 */
 export function expandHome(p: string): string {
@@ -53,7 +55,7 @@ export function expandHome(p: string): string {
 }
 
 export function ensureDirs(): void {
-  for (const dir of [DATA_DIR, DEFAULT_DOWNLOAD_DIR, DEFAULT_CONVERT_DIR, CACHE_DIR, TMP_DIR]) {
+  for (const dir of [DATA_DIR, DEFAULT_DOWNLOAD_DIR, DEFAULT_CONVERT_DIR, CACHE_DIR, TMP_DIR, SYNC_DIR, PREPARED_DIR]) {
     mkdirSync(dir, { recursive: true });
   }
 }

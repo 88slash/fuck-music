@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import type { TaskItem } from '@fm/shared';
 import { formatBytes, formatSpeed } from '@fm/shared';
 import { api, ApiError } from '../lib/api.ts';
+import { withAuthToken } from '../lib/auth-token.ts';
 import { STATUS_COLOR, STATUS_LABEL, summarize, clientTaskManager, type TaskState } from '../lib/tasks.ts';
 import { Button, Chip, Dot, IconButton, Progress, Tag, useToast, cx } from '../ui/base.tsx';
 import { IconChevronDown, IconClose, IconDownload, IconPlay, IconRefresh, IconTrash } from '../ui/icons.tsx';
@@ -337,7 +338,9 @@ function TaskRow({ task }: { task: TaskItem }): React.ReactElement {
               label="下载保存到当前电脑"
               className="opacity-90 sm:opacity-0 transition-opacity sm:group-hover:opacity-100 focus-visible:opacity-100 text-[var(--ok)]"
               onClick={() => {
-                const url = `/api/player/file?path=${encodeURIComponent(task.outputPath!)}&download=1`;
+                const url = withAuthToken(
+                  `/api/player/file?path=${encodeURIComponent(task.outputPath!)}&download=1`,
+                );
                 const a = document.createElement('a');
                 a.href = url;
                 a.download = task.label;

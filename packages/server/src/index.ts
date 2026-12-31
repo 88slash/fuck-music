@@ -12,7 +12,11 @@ import { registerCatalogRoutes } from './api/routes-catalog.js';
 import { registerLibraryRoutes } from './api/routes-library.js';
 import { registerTaskRoutes } from './api/routes-tasks.js';
 import { registerSettingsRoutes } from './api/routes-settings.js';
-import { registerPlayerRoutes } from './api/routes-player.js';
+import { registerPlayerRoutes, cleanupPreparedDownloads } from './api/routes-player.js';
+import { registerAuthRoutes } from './api/routes-auth.js';
+import { registerSyncRoutes } from './api/routes-sync.js';
+import { registerUpdateRoutes } from './api/routes-updates.js';
+import { extractRequestToken, isAuthEnabled, verifyAccessToken } from './core/auth.js';
 import { wireAutoConvert } from './audio/service.js';
 import { flushLibrary } from './features/library.js';
 import { getFfmpeg } from './audio/ffmpeg.js';
@@ -43,30 +47,88 @@ async function main(): Promise<void> {
     trustProxy: false,
   });
 
+  const extraCorsOrigins = new Set(
+    (process.env.FM_CORS_ORIGINS ?? '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
+  );
+
   /**
-   * CORS 只放开本机来源。
-   * 开发时前端跑在 Vite 的 5177 端口，与后端不同源，所以必须显式允许；
-   * 但不能放成 *，否则任意网页都能通过用户的浏览器操作这个服务
-   * —— 它能读写本地文件、还存着各平台的 Cookie。
+   * CORS 放行本机开发来源、多端本地壳协议以及通过 FM_CORS_ORIGINS 显式配置的来源。
+   * 配合服务端 Token 鉴权中间件，既允许多端访问，也防止未授权网页滥用接口。
    */
   await app.register(cors, {
     origin: (origin, cb) => {
-      if (!origin) return cb(null, true); // 同源请求和 curl 没有 Origin 头
+      if (!origin) return cb(null, true); // 同源、原生 Flutter 客户端和 curl 没有 Origin 头
+      if (extraCorsOrigins.has(origin)) return cb(null, true);
       try {
-        const host = new URL(origin).hostname;
-        cb(null, host === 'localhost' || host === '127.0.0.1' || host === '[::1]');
+        const parsed = new URL(origin);
+        const host = parsed.hostname;
+        const allowed =
+          host === 'localhost' ||
+          host === '127.0.0.1' ||
+          host === '[::1]' ||
+          host === 'tauri.localhost' ||
+          parsed.protocol === 'capacitor:' ||
+          parsed.protocol === 'tauri:';
+        cb(null, allowed);
       } catch {
         cb(null, false);
       }
     },
+    allowedHeaders: ['content-type', 'x-fm-token', 'authorization', 'x-fm-sync-key', 'range'],
+    exposedHeaders: [
+      'content-length',
+      'content-range',
+      'accept-ranges',
+      'content-disposition',
+      'x-audio-format',
+      'x-audio-lyrics',
+      'x-audio-cover-url',
+    ],
     credentials: true,
   });
 
+  /** 公开路由白名单（其余 /api/* 在启用门禁时一律校验 Token） */
+  const PUBLIC_API_PATHS = new Set([
+    '/api/ping',
+    '/api/auth/status',
+    '/api/auth/login',
+    '/api/app/update',
+    '/api/app/update/proxy',
+    '/api/app/altstore.json',
+  ]);
+
+  app.addHook('onRequest', async (req, reply) => {
+    if (req.method === 'OPTIONS') return;
+    const rawUrl = req.url;
+    const pathname = rawUrl.split('?')[0] ?? rawUrl;
+    if (!pathname.startsWith('/api')) return;
+    if (PUBLIC_API_PATHS.has(pathname)) return;
+    if (!isAuthEnabled()) return;
+
+    const token = extractRequestToken(req);
+    if (!verifyAccessToken(token)) {
+      return reply.status(401).send({
+        ok: false,
+        error: {
+          code: 'UNAUTHORIZED',
+          message: '访问未授权或登录凭证已失效',
+          hint: '请输入访问密码重新登录。',
+        },
+      });
+    }
+  });
+
+  registerAuthRoutes(app);
   registerCatalogRoutes(app);
   registerLibraryRoutes(app);
   registerTaskRoutes(app);
   registerSettingsRoutes(app);
   registerPlayerRoutes(app);
+  registerSyncRoutes(app);
+  registerUpdateRoutes(app);
 
   /* ---------------------------------------------------------------- *
    * 前端静态资源
@@ -134,6 +196,7 @@ async function main(): Promise<void> {
     log.info(`收到 ${signal}，正在退出`);
     flushSettings();
     flushLibrary();
+    cleanupPreparedDownloads();
     await app.close().catch(() => {});
     process.exit(0);
   };

@@ -1,0 +1,153 @@
+name: Build Multi-Platform Apps
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Build Windows Release
+        working-directory: packages/app
+        run: |
+          flutter pub get
+          flutter build windows --release
+      - name: Package Windows Portable ZIP & Setup EXE
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release-artifacts | Out-Null
+          Compress-Archive -Path "packages/app/build/windows/x64/runner/Release/*" -DestinationPath "release-artifacts/FuckMusic-Windows-x64-Portable.zip" -Force
+          if (Get-Command iscc -ErrorAction SilentlyContinue) {
+            iscc scripts/windows-installer.iss
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fuck-music-windows
+          path: release-artifacts/FuckMusic-Windows-*
+
+  build-macos-and-ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Build macOS ZIP/DMG & iOS Sideload IPA
+        run: |
+          cd packages/app && flutter pub get
+          cd ../..
+          bash scripts/build-apps.sh macos
+          bash scripts/build-apps.sh ios
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fuck-music-apple
+          path: |
+            release-artifacts/FuckMusic-macOS-*.zip
+            release-artifacts/FuckMusic-macOS-*.dmg
+            release-artifacts/FuckMusic-iOS-*.ipa
+
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Build Android Release APK
+        run: |
+          cd packages/app && flutter pub get
+          cd ../..
+          bash scripts/build-apps.sh android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fuck-music-android
+          path: release-artifacts/FuckMusic-Android-*.apk
+
+  publish-release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build-windows, build-macos-and-ios, build-android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+          merge-multiple: true
+      - name: Generate update-manifest.json
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          PUBSPEC_VER="$(grep -E '^version:' packages/app/pubspec.yaml | head -n 1 | awk '{print $2}' | tr -d '\r')"
+          VER="${PUBSPEC_VER%%+*}"
+          BUILD="${PUBSPEC_VER#*+}"
+          python3 - release-artifacts "${GITHUB_REPOSITORY}" "$TAG" "$VER" "$BUILD" <<'PY'
+          import hashlib, json, os, sys
+          from datetime import datetime, timezone
+
+          out_dir, repo, tag, ver, build = sys.argv[1:6]
+          def sha256_file(p):
+              h = hashlib.sha256()
+              with open(p, 'rb') as f:
+                  for chunk in iter(lambda: f.read(1024 * 1024), b''):
+                      h.update(chunk)
+              return h.hexdigest()
+
+          mapping = {
+              'android': ('FuckMusic-Android-release.apk', 'apk'),
+              'macos': ('FuckMusic-macOS-arm64.zip', 'zip'),
+              'ios': ('FuckMusic-iOS-sideload.ipa', 'ipa'),
+              'windows': ('FuckMusic-Windows-x64-Setup.exe', 'exe'),
+          }
+          platforms = {}
+          for plat, (fname, kind) in mapping.items():
+              fp = os.path.join(out_dir, fname)
+              if not os.path.isfile(fp) and plat == 'windows':
+                  fname, kind = 'FuckMusic-Windows-x64-Portable.zip', 'zip'
+                  fp = os.path.join(out_dir, fname)
+              if os.path.isfile(fp):
+                  platforms[plat] = {
+                      'fileName': fname,
+                      'size': os.path.getsize(fp),
+                      'sha256': sha256_file(fp),
+                      'kind': kind,
+                      'url': f'https://github.com/{repo}/releases/download/{tag}/{fname}',
+                  }
+
+          manifest = {
+              'version': ver,
+              'buildNumber': int(build) if build.isdigit() else 1,
+              'tag': tag,
+              'publishedAt': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
+              'notes': f'Fuck Music {tag} 自动构建发布',
+              'force': False,
+              'platforms': platforms,
+          }
+          with open(os.path.join(out_dir, 'update-manifest.json'), 'w', encoding='utf-8') as f:
+              json.dump(manifest, f, ensure_ascii=False, indent=2)
+          PY
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" --clobber release-artifacts/*
+          else
+            gh release create "$TAG" --title "Fuck Music $TAG" --generate-notes release-artifacts/*
+          fi

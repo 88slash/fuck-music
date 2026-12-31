@@ -516,3 +516,169 @@ async function fetchSongDetails(ids: string[], ctx: FetchContext): Promise<Track
   }
   return out;
 }
+
+/* ------------------------------------------------------------------ *
+ * 网易云评论拉取（支持精彩热评分页与最新评论分页，免登直出）
+ * ------------------------------------------------------------------ */
+
+interface NeCommentUserRaw {
+  userId?: number;
+  nickname?: string;
+  avatarUrl?: string;
+}
+
+interface NeRepliedRaw {
+  beRepliedCommentId?: number;
+  content?: string | null;
+  user?: NeCommentUserRaw;
+}
+
+interface NeCommentRaw {
+  commentId?: number;
+  content?: string;
+  time?: number;
+  timeStr?: string;
+  likedCount?: number;
+  user?: NeCommentUserRaw;
+  ipLocation?: { location?: string | null };
+  beReplied?: NeRepliedRaw[];
+}
+
+export interface NormalizedComment {
+  id: string;
+  userName: string;
+  userAvatar: string | null;
+  content: string;
+  time: number;
+  timeStr: string;
+  likedCount: number;
+  ipLocation: string | null;
+  isHot: boolean;
+  beReplied: { userName: string; content: string } | null;
+}
+
+export interface NeteaseCommentsResult {
+  total: number;
+  hotComments: NormalizedComment[];
+  comments: NormalizedComment[];
+  hasMoreHot: boolean;
+  hasMoreLatest: boolean;
+  nextBeforeTime: number | null;
+}
+
+function normalizeNeComment(raw: NeCommentRaw, isHot: boolean): NormalizedComment | null {
+  const content = raw.content?.trim();
+  if (!content) return null;
+  const avatarRaw = raw.user?.avatarUrl?.trim();
+  const userAvatar = avatarRaw
+    ? `${avatarRaw.replace(/^http:/, 'https:')}${avatarRaw.includes('?') ? '&' : '?'}param=96y96`
+    : null;
+  const firstReply = raw.beReplied?.find((r) => r.content?.trim());
+  const ipLoc = raw.ipLocation?.location?.trim() || null;
+
+  return {
+    id: String(raw.commentId ?? `${raw.time ?? 0}_${Math.random().toString(36).slice(2, 7)}`),
+    userName: raw.user?.nickname?.trim() || '网易云用户',
+    userAvatar,
+    content,
+    time: raw.time ?? 0,
+    timeStr: raw.timeStr?.trim() || '',
+    likedCount: raw.likedCount ?? 0,
+    ipLocation: ipLoc,
+    isHot,
+    beReplied: firstReply
+      ? {
+          userName: firstReply.user?.nickname?.trim() || '网易云用户',
+          content: firstReply.content!.trim(),
+        }
+      : null,
+  };
+}
+
+export async function fetchNeteaseSongComments(
+  songId: string,
+  opts: {
+    type?: 'all' | 'hot' | 'latest';
+    page?: number;
+    pageSize?: number;
+    beforeTime?: number;
+  } = {},
+  ctx: FetchContext = {},
+): Promise<NeteaseCommentsResult> {
+  const type = opts.type ?? 'all';
+  const page = Math.max(1, opts.page ?? 1);
+  const limit = Math.min(50, Math.max(5, opts.pageSize ?? 20));
+  const offset = (page - 1) * limit;
+  const headers = { ...HEADERS, ...(ctx.cookie ? { cookie: ctx.cookie } : {}) };
+
+  // 热评翻页专用接口（第 2 页起拿更多精彩热评）
+  if (type === 'hot') {
+    const qs = new URLSearchParams({
+      limit: String(limit),
+      offset: String(offset),
+      ...(opts.beforeTime ? { beforeTime: String(opts.beforeTime) } : {}),
+    });
+    const res = await getJson<{
+      code?: number;
+      total?: number;
+      hasMore?: boolean;
+      hotComments?: NeCommentRaw[];
+    }>(`${WEB}/api/v1/resource/hotcomments/R_SO_4_${encodeURIComponent(songId)}?${qs.toString()}`, {
+      method: 'POST',
+      headers,
+      form: {},
+      timeout: 15_000,
+      ...(ctx.signal ? { signal: ctx.signal } : {}),
+    });
+
+    const hotComments = (res.hotComments ?? [])
+      .map((c) => normalizeNeComment(c, true))
+      .filter((c): c is NormalizedComment => Boolean(c));
+
+    return {
+      total: res.total ?? hotComments.length,
+      hotComments,
+      comments: [],
+      hasMoreHot: Boolean(res.hasMore),
+      hasMoreLatest: false,
+      nextBeforeTime: hotComments.length ? hotComments[hotComments.length - 1]!.time : null,
+    };
+  }
+
+  // 综合接口：第 1 页同时返回热评（top 15）+ 最新评论；后续页走最新评论分页
+  const qs = new URLSearchParams({
+    limit: String(limit),
+    offset: String(opts.beforeTime ? 0 : offset),
+    ...(opts.beforeTime ? { beforeTime: String(opts.beforeTime) } : {}),
+  });
+  const res = await getJson<{
+    code?: number;
+    total?: number;
+    more?: boolean;
+    moreHot?: boolean;
+    hotComments?: NeCommentRaw[];
+    comments?: NeCommentRaw[];
+  }>(`${WEB}/api/v1/resource/comments/R_SO_4_${encodeURIComponent(songId)}?${qs.toString()}`, {
+    method: 'POST',
+    headers,
+    form: {},
+    timeout: 15_000,
+    ...(ctx.signal ? { signal: ctx.signal } : {}),
+  });
+
+  const hotComments = (res.hotComments ?? [])
+    .map((c) => normalizeNeComment(c, true))
+    .filter((c): c is NormalizedComment => Boolean(c));
+  const comments = (res.comments ?? [])
+    .map((c) => normalizeNeComment(c, false))
+    .filter((c): c is NormalizedComment => Boolean(c));
+
+  return {
+    total: res.total ?? comments.length,
+    hotComments,
+    comments,
+    hasMoreHot: Boolean(res.moreHot),
+    hasMoreLatest: Boolean(res.more),
+    nextBeforeTime: comments.length ? comments[comments.length - 1]!.time : null,
+  };
+}

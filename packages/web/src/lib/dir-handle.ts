@@ -1,6 +1,7 @@
 import type { Track, Quality } from '@fm/shared';
 import { renderFilename, sanitizeFilename } from '@fm/shared';
 import { api } from './api.ts';
+import { authHeaders } from './auth-token.ts';
 import { getLocalCustomSettings } from './local-settings.ts';
 
 const DB_NAME = 'fm_storage';
@@ -242,7 +243,7 @@ export async function downloadTrackToClient(
     try {
       const tagRes = await fetch('/api/player/download-file', {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', ...authHeaders() },
         body: JSON.stringify({
           track,
           quality: effectiveQuality,
@@ -386,6 +387,7 @@ export async function downloadTrackToClient(
             if (coverUrl) {
               try {
                 const coverRes = await fetch(`/api/player/cover-proxy?url=${encodeURIComponent(coverUrl)}`, {
+                  headers: authHeaders(),
                   signal: options?.signal,
                 });
                 if (coverRes.ok && coverRes.body) {
@@ -476,6 +478,7 @@ export async function downloadTrackToClient(
       if (coverUrl) {
         try {
           const coverRes = await fetch(`/api/player/cover-proxy?url=${encodeURIComponent(coverUrl)}`, {
+            headers: authHeaders(),
             signal: options?.signal,
           });
           if (coverRes.ok) {

@@ -35,6 +35,7 @@ import {
 } from '../ui/icons.tsx';
 import { useAuth } from '../lib/auth-context.tsx';
 import { getStoredDirName, storeDownloadDirHandle, clearStoredDownloadDirHandle } from '../lib/dir-handle.ts';
+import { getLastSyncRev, getSyncKey, setSyncKey, syncPlaylistsNow } from '../lib/sync.ts';
 
 /**
  * 设置页。
@@ -53,6 +54,9 @@ export function SettingsView(): React.ReactElement {
   const [saving, setSaving] = useState(false);
 
   const [localDirName, setLocalDirName] = useState(() => getStoredDirName());
+  const [syncKeyInput, setSyncKeyInput] = useState(() => getSyncKey());
+  const [syncing, setSyncing] = useState(false);
+  const [syncRev, setSyncRev] = useState(() => getLastSyncRev());
 
   useEffect(() => {
     setDraft({});
@@ -305,6 +309,72 @@ export function SettingsView(): React.ReactElement {
                 <p className="text-faint mt-2 text-[11.5px] leading-relaxed">
                   界面的强调色会跟随当前选中的音乐平台变化。
                 </p>
+              </Card>
+
+              {/* ---- 多端歌单同步 ---- */}
+              <Card>
+                <SectionTitle hint="与门禁密码无关。填同一个自定义同步码的手机、电脑与浏览器将自动双向同步歌单。">
+                  多端歌单同步
+                </SectionTitle>
+                <div className="space-y-3">
+                  <Labeled
+                    label="同步码（留空表示仅本地保存）"
+                    hint={
+                      syncRev > 0
+                        ? `当前已连接云端同步空间（版本 rev ${syncRev}）`
+                        : '至少 4 位字符，仅存 SHA-256 空间哈希，互不串数据'
+                    }
+                  >
+                    <Input
+                      value={syncKeyInput}
+                      onChange={(e) => setSyncKeyInput(e.target.value)}
+                      placeholder="例如：my-music-space-2026"
+                      aria-label="歌单同步码"
+                      className="font-mono"
+                    />
+                  </Labeled>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      loading={syncing}
+                      icon={<IconRefresh size={14} />}
+                      onClick={async () => {
+                        const key = syncKeyInput.trim();
+                        if (key.length < 4) {
+                          toast.error('同步码至少需要 4 个字符');
+                          return;
+                        }
+                        setSyncing(true);
+                        try {
+                          setSyncKey(key);
+                          const res = await syncPlaylistsNow(key);
+                          setSyncRev(res.rev);
+                          toast.ok('歌单同步完成', `当前共 ${res.activeCount} 个歌单（rev ${res.rev}）`);
+                        } catch (err) {
+                          toast.error(err instanceof Error ? err.message : '同步失败');
+                        } finally {
+                          setSyncing(false);
+                        }
+                      }}
+                    >
+                      保存并立即同步
+                    </Button>
+                    {syncKeyInput.trim() ? (
+                      <Button
+                        size="sm"
+                        onClick={() => {
+                          setSyncKey('');
+                          setSyncKeyInput('');
+                          setSyncRev(0);
+                          toast.info('已关闭云端同步', '本地歌单仍保留在当前浏览器');
+                        }}
+                      >
+                        关闭同步
+                      </Button>
+                    ) : null}
+                  </div>
+                </div>
               </Card>
 
               {/* ---- 访问与安全 ---- */}

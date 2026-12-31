@@ -11,6 +11,7 @@ import type { AppSettings, ConvertProfile, PlatformId, PlatformMeta } from '@fm/
 import { PLATFORMS } from '@fm/shared';
 import { api, type HealthInfo } from './api.ts';
 import { getLocalCustomSettings, saveLocalCustomSettings } from './local-settings.ts';
+import { getSyncKey, syncPlaylistsNow } from './sync.ts';
 
 /**
  * 全局只读上下文：平台能力表、环境自检、设置、转码预设。
@@ -109,7 +110,9 @@ export function AppProvider({ children }: { children: ReactNode }): React.ReactE
       const merged: AppSettings = { ...s, ...local };
       setSettings(merged);
       const storedTheme = local.theme || localStorage.getItem('fm-theme') || s.theme;
-      if (storedTheme) setThemeState(storedTheme);
+      if (storedTheme === 'light' || storedTheme === 'dark' || storedTheme === 'system') {
+        setThemeState(storedTheme);
+      }
     } else if (Object.keys(local).length > 0) {
       setSettings((prev) => (prev ? { ...prev, ...local } : null));
     }
@@ -155,6 +158,9 @@ export function AppProvider({ children }: { children: ReactNode }): React.ReactE
         // 后端没起来也要让界面能渲染，用编译进来的静态表兜底
         setPlatformOrder(Object.keys(PLATFORMS) as PlatformId[]);
         setPlatforms(Object.values(PLATFORMS));
+      }
+      if (getSyncKey()) {
+        void syncPlaylistsNow().catch((err) => console.warn('启动静默歌单同步失败:', err));
       }
       setLoading(false);
     })();

@@ -1,8 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import type { PlatformId, SearchType } from '@fm/shared';
-import { BUILTIN_PROFILES, PLATFORMS, PLATFORM_ORDER } from '@fm/shared';
+import type { PlatformId, SearchType, Track } from '@fm/shared';
+import { BUILTIN_PROFILES, PLATFORMS, PLATFORM_ORDER, matchScore } from '@fm/shared';
 import { handler, parse } from './helpers.js';
 import { Errors } from '../core/errors.js';
 import { contextFor, getProvider, tryGetProvider, parseAnyUrl } from '../providers/index.js';
@@ -12,6 +12,7 @@ import { ytDlpAvailable } from '../providers/youtube.js';
 import { getSettings } from '../core/settings.js';
 import { listProfiles } from '../audio/profiles.js';
 import { expandShortLink } from '../features/import.js';
+import { fetchNeteaseSongComments } from '../providers/netease.js';
 
 const platformIds = Object.keys(PLATFORMS) as [PlatformId, ...PlatformId[]];
 
@@ -266,6 +267,141 @@ export function registerCatalogRoutes(app: FastifyInstance): void {
       }
 
       return { lyrics: null, tlyrics: null, rlyrics: null };
+    }),
+  );
+
+  /**
+   * 网易云评论区接口（全平台每首歌都能看）：
+   * - 网易云歌曲直接按 songId 拉取；
+   * - QQ / 酷我 / B站 / Spotify / Apple Music / 本地歌曲自动跨平台精准匹配网易云原曲并缓存映射。
+   */
+  const commentNeteaseIdCache = new Map<
+    string,
+    { id: string; title: string; artists: string[]; cover?: string } | null
+  >();
+
+  app.get(
+    '/api/comments',
+    handler(async (req) => {
+      const q = parse(
+        z.object({
+          platform: z.enum(platformIds).default('netease'),
+          id: z.string().min(1),
+          title: z.string().optional(),
+          artist: z.string().optional(),
+          type: z.enum(['all', 'hot', 'latest']).default('all'),
+          page: z.coerce.number().int().min(1).max(100).default(1),
+          pageSize: z.coerce.number().int().min(5).max(50).default(20),
+          beforeTime: z.coerce.number().int().positive().optional(),
+        }),
+        req.query,
+      );
+
+      let neteaseSongId: string | null = null;
+      let matchedTrack: { id: string; title: string; artists: string[]; cover?: string } | null = null;
+
+      if (q.platform === 'netease' && /^\d+$/.test(q.id.trim())) {
+        neteaseSongId = q.id.trim();
+      } else {
+        const cacheKey = `${q.platform}:${q.id}:${(q.title ?? '').trim().toLowerCase()}:${(q.artist ?? '').trim().toLowerCase()}`;
+        if (commentNeteaseIdCache.has(cacheKey)) {
+          const hit = commentNeteaseIdCache.get(cacheKey)!;
+          neteaseSongId = hit?.id ?? null;
+          matchedTrack = hit;
+        } else if (q.title?.trim()) {
+          const artists = (q.artist ?? '')
+            .split(/[/、,&]/)
+            .map((s) => s.trim())
+            .filter(Boolean);
+          const wantTrack = {
+            id: q.id,
+            platform: q.platform,
+            title: q.title.trim(),
+            artists: artists.length ? artists : ['未知歌手'],
+            durationMs: 0,
+          };
+
+          // 评论区匹配不过滤 unavailable/vip（周杰伦等灰色无版权原曲在网易云依然有完整百万热评！）
+          const neProvider = tryGetProvider('netease');
+          let pickedTrack: Track | null = null;
+
+          if (neProvider?.search) {
+            const artistPart = artists.filter((a) => a !== '未知歌手').slice(0, 2).join(' ');
+            const keywords = artistPart ? [`${q.title.trim()} ${artistPart}`, q.title.trim()] : [q.title.trim()];
+            const noiseRe = /翻唱|cover|伴奏|instrumental|remix|dj|钢琴版|吉他版|纯音乐|口琴|八音盒/i;
+            const liveRe = /live|现场|演唱会/i;
+            const wantTitleLower = q.title.trim().toLowerCase();
+
+            let bestScore = -1;
+            for (const kw of keywords) {
+              const sr = await neProvider
+                .search(
+                  { keyword: kw, platform: 'netease', type: 'track', page: 1, pageSize: 10 },
+                  contextFor('netease'),
+                )
+                .catch(() => null);
+              const list = sr?.tracks ?? [];
+              for (let idx = 0; idx < list.length; idx++) {
+                const cand = list[idx]!;
+                let s = matchScore(wantTrack, cand);
+                const candLower = cand.title.toLowerCase();
+                if (noiseRe.test(candLower) && !noiseRe.test(wantTitleLower)) s -= 0.22;
+                if (liveRe.test(candLower) !== liveRe.test(wantTitleLower)) s -= 0.1;
+                // 同分时优先网易云热度靠前的原版（索引越小越可能是热门原曲）
+                s += (10 - idx) * 0.004;
+                if (s > bestScore) {
+                  bestScore = s;
+                  pickedTrack = cand;
+                }
+              }
+              if (bestScore >= 0.85) break;
+            }
+          }
+
+          if (pickedTrack) {
+            neteaseSongId = pickedTrack.id;
+            matchedTrack = {
+              id: pickedTrack.id,
+              title: pickedTrack.title,
+              artists: pickedTrack.artists,
+              ...(pickedTrack.cover ? { cover: pickedTrack.cover } : {}),
+            };
+          }
+
+          if (commentNeteaseIdCache.size > 5000) commentNeteaseIdCache.clear();
+          commentNeteaseIdCache.set(cacheKey, matchedTrack);
+        }
+      }
+
+      if (!neteaseSongId) {
+        return {
+          neteaseSongId: null,
+          matchedTrack: null,
+          total: 0,
+          hotComments: [],
+          comments: [],
+          hasMoreHot: false,
+          hasMoreLatest: false,
+          nextBeforeTime: null,
+        };
+      }
+
+      const result = await fetchNeteaseSongComments(
+        neteaseSongId,
+        {
+          type: q.type,
+          page: q.page,
+          pageSize: q.pageSize,
+          ...(q.beforeTime ? { beforeTime: q.beforeTime } : {}),
+        },
+        contextFor('netease'),
+      );
+
+      return {
+        neteaseSongId,
+        matchedTrack,
+        ...result,
+      };
     }),
   );
 }

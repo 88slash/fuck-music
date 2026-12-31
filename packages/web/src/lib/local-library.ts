@@ -1,4 +1,4 @@
-import type { PlatformId, Playlist, PlaylistSummary, Track } from '@fm/shared';
+import type { PlatformId, Playlist, PlaylistSummary, SyncPlaylistRecord, Track } from '@fm/shared';
 import { trackKey } from '@fm/shared';
 
 export interface StoredPlaylist extends Playlist {
@@ -7,6 +7,8 @@ export interface StoredPlaylist extends Playlist {
   sourceKind: 'url' | 'text' | 'file' | 'manual';
   sourceDetail?: string;
   localKey: string;
+  deletedAt?: number;
+  rev?: number;
 }
 
 const DB_NAME = 'fm_library_db';
@@ -73,7 +75,7 @@ export async function listLocalPlaylists(): Promise<
       const store = tx.objectStore(STORE_NAME);
       const req = store.getAll();
       req.onsuccess = () => {
-        const all = (req.result as StoredPlaylist[]) || [];
+        const all = ((req.result as StoredPlaylist[]) || []).filter((p) => !p.deletedAt);
         const summaries = all.map((p) => {
           const cover = getLatestCover(p.tracks) || p.cover;
           return {
@@ -111,7 +113,7 @@ export async function getLocalPlaylist(key: string): Promise<StoredPlaylist> {
     const req = store.get(key);
     req.onsuccess = () => {
       const p = req.result as StoredPlaylist | undefined;
-      if (!p) {
+      if (!p || p.deletedAt) {
         return reject(new Error(`歌单未找到: ${key}`));
       }
       const cover = getLatestCover(p.tracks) || p.cover;
@@ -209,15 +211,66 @@ export async function renameLocalPlaylist(key: string, name: string): Promise<St
   });
 }
 
-/** 删除本地歌单 */
+/** 删除本地歌单（记录软删除时间戳供多端同步传播） */
 export async function deleteLocalPlaylist(key: string): Promise<{ removed: boolean }> {
   const db = await openLibraryDB();
+  let existing: StoredPlaylist | undefined;
+  try {
+    existing = await new Promise<StoredPlaylist | undefined>((resolve) => {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const req = tx.objectStore(STORE_NAME).get(key);
+      req.onsuccess = () => resolve(req.result as StoredPlaylist | undefined);
+      req.onerror = () => resolve(undefined);
+    });
+  } catch {
+    existing = undefined;
+  }
+
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');
     const store = tx.objectStore(STORE_NAME);
-    const req = store.delete(key);
+    const now = Date.now();
+    const req = existing
+      ? store.put({
+          ...existing,
+          tracks: [],
+          trackCount: 0,
+          updatedAt: now,
+          deletedAt: now,
+        } satisfies StoredPlaylist)
+      : store.delete(key);
     req.onsuccess = () => resolve({ removed: true });
     req.onerror = () => reject(req.error);
+  });
+}
+
+/** 读取全部本地歌单（含软删除墓碑），专供多端同步引擎使用 */
+export async function getAllRawLocalPlaylists(): Promise<SyncPlaylistRecord[]> {
+  try {
+    const db = await openLibraryDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const req = tx.objectStore(STORE_NAME).getAll();
+      req.onsuccess = () => resolve((req.result as SyncPlaylistRecord[]) || []);
+      req.onerror = () => reject(req.error);
+    });
+  } catch {
+    return [];
+  }
+}
+
+/** 将服务端合并结果写回本地 IndexedDB */
+export async function applySyncedPlaylists(records: SyncPlaylistRecord[]): Promise<void> {
+  const db = await openLibraryDB();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    const store = tx.objectStore(STORE_NAME);
+    store.clear();
+    for (const rec of records) {
+      store.put(rec);
+    }
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
   });
 }
 

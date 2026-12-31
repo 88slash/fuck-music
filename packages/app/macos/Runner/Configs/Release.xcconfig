@@ -1,0 +1,4 @@
+#include "../../Flutter/Flutter-Release.xcconfig"
+#include "Warnings.xcconfig"
+// 显式构建单架构 arm64：避免 Xcode 27 的 lipo -verify_arch 对多架构参数报错，同时大幅减小包体
+ARCHS = arm64

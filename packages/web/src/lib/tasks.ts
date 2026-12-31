@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Batch, Quality, TaskEvent, TaskItem, Track } from '@fm/shared';
 import { downloadTrackToClient } from './dir-handle.ts';
 import { getLocalCustomSettings } from './local-settings.ts';
+import { withAuthToken } from './auth-token.ts';
 
 /**
  * 任务状态订阅与客户端任务管理。
@@ -390,7 +391,7 @@ export function useTaskStream(): TaskState {
 
     const connect = (): void => {
       if (disposed) return;
-      source = new EventSource('/api/tasks/stream');
+      source = new EventSource(withAuthToken('/api/tasks/stream'));
 
       source.onopen = () => {
         setConnected(true);

@@ -5,10 +5,11 @@ import { Button, Input, cx } from './base.tsx';
 import { IconEye, IconEyeOff, IconLock, IconMoon, IconSun } from './icons.tsx';
 
 export function AuthGate({ children }: { children: React.ReactNode }): React.ReactElement {
-  const { isAuthenticated, login } = useAuth();
+  const { isAuthenticated, checking, login } = useAuth();
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
   const [isShaking, setIsShaking] = useState(false);
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const inputRef = useRef<HTMLInputElement>(null);
@@ -29,30 +30,42 @@ export function AuthGate({ children }: { children: React.ReactNode }): React.Rea
   };
 
   useEffect(() => {
-    if (!isAuthenticated) {
+    if (!checking && !isAuthenticated) {
       const timer = setTimeout(() => inputRef.current?.focus(), 100);
       return () => clearTimeout(timer);
     }
     return undefined;
-  }, [isAuthenticated]);
+  }, [checking, isAuthenticated]);
+
+  if (checking) {
+    return (
+      <div className="flex min-h-screen w-full items-center justify-center bg-[var(--bg-base)] text-[var(--text-secondary)] text-[13px]">
+        正在校验访问状态…
+      </div>
+    );
+  }
 
   if (isAuthenticated) {
     return <>{children}</>;
   }
 
-  const handleSubmit = (e?: FormEvent) => {
+  const handleSubmit = async (e?: FormEvent) => {
     e?.preventDefault();
+    if (submitting) return;
     const trimmed = password.trim();
     if (!trimmed) {
-      setError(true);
+      setError('请输入访问密码');
       setIsShaking(true);
       setTimeout(() => setIsShaking(false), 450);
       return;
     }
 
-    const success = login(trimmed);
-    if (!success) {
-      setError(true);
+    setSubmitting(true);
+    setError(null);
+    const res = await login(trimmed);
+    setSubmitting(false);
+    if (!res.ok) {
+      setError(res.error ?? '密码错误，请重新输入');
       setIsShaking(true);
       setTimeout(() => setIsShaking(false), 450);
       inputRef.current?.select();
@@ -100,7 +113,7 @@ export function AuthGate({ children }: { children: React.ReactNode }): React.Rea
           </p>
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-7 flex flex-col gap-4">
+        <form onSubmit={(e) => void handleSubmit(e)} className="mt-7 flex flex-col gap-4">
           <div>
             <Input
               ref={inputRef}
@@ -108,7 +121,7 @@ export function AuthGate({ children }: { children: React.ReactNode }): React.Rea
               value={password}
               onChange={(e) => {
                 setPassword(e.target.value);
-                if (error) setError(false);
+                if (error) setError(null);
               }}
               placeholder="请输入访问密码"
               sizeVariant="lg"
@@ -130,7 +143,7 @@ export function AuthGate({ children }: { children: React.ReactNode }): React.Rea
             {error && (
               <p className="mt-2 px-1 text-left text-[12px] text-[var(--danger)] animate-fade-in flex items-center gap-1.5">
                 <span className="size-1.5 rounded-full bg-[var(--danger)] inline-block" />
-                密码错误，请重新输入
+                {error}
               </p>
             )}
           </div>
@@ -139,6 +152,7 @@ export function AuthGate({ children }: { children: React.ReactNode }): React.Rea
             type="submit"
             variant="primary"
             size="lg"
+            loading={submitting}
             className="w-full !rounded-full text-[14.5px] font-medium shadow-md hover:shadow-lg transition-all"
           >
             确认进入

@@ -7,13 +7,17 @@ import type {
   PlatformMeta,
   Playlist,
   PlaylistSummary,
+  PreparedDownloadInfo,
   Quality,
   SearchResult,
   SearchType,
   SourcePlugin,
+  SyncPullPushRequest,
+  SyncPullPushResponse,
   TaskItem,
   Track,
 } from '@fm/shared';
+import { authHeaders, notifyUnauthorized, withAuthToken } from './auth-token.ts';
 import {
   listLocalPlaylists,
   getLocalPlaylist,
@@ -24,6 +28,7 @@ import {
   addTracksToLocalPlaylist,
   removeTracksFromLocalPlaylist,
 } from './local-library.ts';
+import { schedulePlaylistSync } from './sync.ts';
 
 /**
  * 后端调用封装。
@@ -53,14 +58,20 @@ async function call<T>(
   path: string,
   body?: unknown,
   signal?: AbortSignal,
+  extraHeaders?: Record<string, string>,
 ): Promise<T> {
   let res: Response;
+  const headers: Record<string, string> = {
+    ...authHeaders(),
+    ...(extraHeaders ?? {}),
+    ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+  };
+
   try {
     res = await fetch(path, {
       method,
-      ...(body !== undefined
-        ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }
-        : {}),
+      ...(Object.keys(headers).length > 0 ? { headers } : {}),
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
       ...(signal ? { signal } : {}),
     });
   } catch (err) {
@@ -81,6 +92,9 @@ async function call<T>(
   }
 
   if (!json.ok) {
+    if (res.status === 401 && json.error.code === 'UNAUTHORIZED') {
+      notifyUnauthorized();
+    }
     throw new ApiError(json.error.code, json.error.message, res.status, json.error.hint);
   }
   return json.data;
@@ -170,6 +184,7 @@ export const api = {
         detail: res.source.detail,
       });
       localKey = saved.localKey;
+      schedulePlaylistSync();
     }
     return { ...res, localKey };
   },
@@ -186,6 +201,7 @@ export const api = {
         detail: `${ref.platform}:${ref.type}:${ref.id}`,
       });
       localKey = saved.localKey;
+      schedulePlaylistSync();
     }
     return { ...res, localKey };
   },
@@ -200,6 +216,7 @@ export const api = {
     if (opts.save !== false) {
       const saved = await saveLocalPlaylist(res.playlist, { kind: 'text' });
       localKey = saved.localKey;
+      schedulePlaylistSync();
     }
     return { ...res, localKey };
   },
@@ -214,6 +231,7 @@ export const api = {
     if (save) {
       const saved = await saveLocalPlaylist(res.playlist, { kind: 'file', detail: filename });
       localKey = saved.localKey;
+      schedulePlaylistSync();
     }
     return { ...res, localKey };
   },
@@ -230,15 +248,21 @@ export const api = {
   },
 
   createPlaylist: async (name: string, tracks: Track[] = []) => {
-    return await createLocalPlaylist(name, tracks);
+    const res = await createLocalPlaylist(name, tracks);
+    schedulePlaylistSync();
+    return res;
   },
 
   renamePlaylist: async (key: string, name: string) => {
-    return await renameLocalPlaylist(key, name);
+    const res = await renameLocalPlaylist(key, name);
+    schedulePlaylistSync();
+    return res;
   },
 
   deletePlaylist: async (key: string) => {
-    return await deleteLocalPlaylist(key);
+    const res = await deleteLocalPlaylist(key);
+    schedulePlaylistSync();
+    return res;
   },
 
   refreshPlaylist: async (key: string) => {
@@ -252,6 +276,7 @@ export const api = {
       if (platform && type && id) {
         const fetched = await api.importRef({ platform, type, id }, false);
         const added = await addTracksToLocalPlaylist(key, fetched.playlist.tracks);
+        schedulePlaylistSync();
         return { playlist: added.playlist, added: added.added };
       }
     }
@@ -259,15 +284,31 @@ export const api = {
   },
 
   addTracks: async (key: string, tracks: Track[]) => {
-    return await addTracksToLocalPlaylist(key, tracks);
+    const res = await addTracksToLocalPlaylist(key, tracks);
+    schedulePlaylistSync();
+    return res;
   },
 
   removeTracks: async (key: string, trackKeys: string[]) => {
-    return await removeTracksFromLocalPlaylist(key, trackKeys);
+    const res = await removeTracksFromLocalPlaylist(key, trackKeys);
+    schedulePlaylistSync();
+    return res;
   },
 
   exportUrl: (key: string, format: 'json' | 'csv' | 'm3u' | 'txt') =>
-    `/api/library/playlists/${encodeURIComponent(key)}/export?format=${format}`,
+    withAuthToken(`/api/library/playlists/${encodeURIComponent(key)}/export?format=${format}`),
+
+  /* ---------------- 多端歌单同步 ---------------- */
+
+  syncStatus: (syncKey: string) =>
+    call<{ rev: number; updatedAt: number; playlistCount: number }>('GET', '/api/sync/status', undefined, undefined, {
+      'x-fm-sync-key': syncKey,
+    }),
+
+  syncPullPush: (syncKey: string, body: SyncPullPushRequest) =>
+    call<SyncPullPushResponse>('POST', '/api/sync/pull-push', body, undefined, {
+      'x-fm-sync-key': syncKey,
+    }),
 
   /* ---------------- 下载 ---------------- */
 
@@ -310,8 +351,8 @@ export const api = {
       };
     }>('POST', '/api/resolve/preview', { track, quality, crossPlatform }),
 
-  resolveTrack: (track: Track, quality?: Quality) =>
-    call<{
+  resolveTrack: async (track: Track, quality?: Quality) => {
+    const res = await call<{
       found: boolean;
       trail: string[];
       source: {
@@ -323,7 +364,21 @@ export const api = {
         headers?: Record<string, string>;
       };
       streamUrl: string;
-    }>('POST', '/api/player/resolve', { track, quality }),
+    }>('POST', '/api/player/resolve', { track, quality });
+    return { ...res, streamUrl: withAuthToken(res.streamUrl) };
+  },
+
+  prepareDownload: (body: {
+    track: Track;
+    quality?: Quality;
+    crossPlatform?: boolean;
+    autoConvertProfileId?: string | null;
+    writeTags?: boolean;
+    verifyIntegrity?: boolean;
+    filenameTemplate?: string;
+    index?: number;
+    playlistName?: string;
+  }) => call<PreparedDownloadInfo>('POST', '/api/player/prepare-download', body),
 
   /* ---------------- 转码 ---------------- */
 
@@ -431,14 +486,16 @@ export const api = {
 
   /* ---------------- 播放器 ---------------- */
 
-  resolvePlayAudio: (track: Track, quality?: Quality) =>
-    call<{
+  resolvePlayAudio: async (track: Track, quality?: Quality) => {
+    const res = await call<{
       found: boolean;
       trail: string[];
       source: AudioSource;
       streamUrl: string;
-    }>('POST', '/api/player/resolve', { track, quality }),
+    }>('POST', '/api/player/resolve', { track, quality });
+    return { ...res, streamUrl: withAuthToken(res.streamUrl) };
+  },
 
   localAudioStreamUrl: (filePath: string) =>
-    `/api/player/file?path=${encodeURIComponent(filePath)}`,
+    withAuthToken(`/api/player/file?path=${encodeURIComponent(filePath)}`),
 };

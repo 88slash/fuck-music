@@ -393,3 +393,49 @@ export interface ApiErr {
 }
 
 export type ApiResponse<T> = ApiOk<T> | ApiErr;
+
+/* ------------------------------------------------------------------ *
+ * 多端歌单同步（同步码隔离空间）
+ * ------------------------------------------------------------------ */
+
+export interface SyncPlaylistRecord extends Playlist {
+  localKey: string;
+  savedAt: number;
+  updatedAt: number;
+  sourceKind: 'url' | 'text' | 'file' | 'manual';
+  sourceDetail?: string;
+  /** 软删除时间戳：非空表示已删除，用于同步传播删除操作 */
+  deletedAt?: number;
+  /** 服务端记录该歌单最后一次发生变更时的版本号 */
+  rev?: number;
+}
+
+export interface SyncPullPushRequest {
+  playlists: SyncPlaylistRecord[];
+  /** 客户端上次成功同步时的服务端版本号，首次同步传 0 */
+  sinceRev?: number;
+}
+
+export interface SyncPullPushResponse {
+  rev: number;
+  serverTime: number;
+  playlists: SyncPlaylistRecord[];
+  mergedCount: number;
+}
+
+/* ------------------------------------------------------------------ *
+ * 两步式 GET 断点下载准备结果
+ * ------------------------------------------------------------------ */
+
+export interface PreparedDownloadInfo {
+  downloadId: string;
+  downloadUrl: string;
+  filename: string;
+  format: string;
+  sizeBytes: number;
+  quality: Quality;
+  resolvedBy: string;
+  lyrics?: string | null;
+  coverUrl?: string | null;
+  expiresAt: number;
+}

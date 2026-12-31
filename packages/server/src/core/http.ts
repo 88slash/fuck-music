@@ -18,15 +18,28 @@ export const MOBILE_UA =
 let cachedDispatcher: Dispatcher | null = null;
 let cachedProxy: string | null | undefined;
 
-function getDispatcher(): Dispatcher {
+export function getDispatcher(): Dispatcher {
   const proxy = getSettings().proxy?.trim() || null;
   if (cachedDispatcher && cachedProxy === proxy) return cachedDispatcher;
 
   cachedDispatcher?.close?.().catch(() => {});
   cachedProxy = proxy;
   cachedDispatcher = proxy
-    ? new ProxyAgent({ uri: proxy, connectTimeout: 15_000, headersTimeout: 30_000, bodyTimeout: 0 })
-    : new Agent({ connectTimeout: 15_000, headersTimeout: 30_000, bodyTimeout: 0 });
+    ? new ProxyAgent({
+        uri: proxy,
+        connectTimeout: 10_000,
+        headersTimeout: 20_000,
+        bodyTimeout: 0,
+        connections: 48,
+      })
+    : new Agent({
+        connectTimeout: 10_000,
+        headersTimeout: 20_000,
+        bodyTimeout: 0,
+        keepAliveTimeout: 30_000,
+        keepAliveMaxTimeout: 60_000,
+        connections: 64,
+      });
 
   if (proxy) logger.info(`走代理：${proxy}`);
   return cachedDispatcher;
@@ -207,7 +220,7 @@ export async function probeUrl(
   headers: Record<string, string> = {},
 ): Promise<{ size?: number; contentType?: string; acceptRanges: boolean; status: number }> {
   try {
-    const res = await request(url, { method: 'GET', headers: { ...headers, range: 'bytes=0-0' }, retries: 0, timeout: 12_000 });
+    const res = await request(url, { method: 'GET', headers: { ...headers, range: 'bytes=0-0' }, retries: 0, timeout: 3_500 });
     const range = res.headers['content-range'];
     const total = range ? Number(/\/(\d+)$/.exec(range)?.[1]) : Number(res.headers['content-length']);
     return {

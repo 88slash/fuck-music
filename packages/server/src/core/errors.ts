@@ -26,6 +26,12 @@ export const Errors = {
   upstream: (message: string, hint?: string, cause?: unknown) =>
     new AppError('UPSTREAM_ERROR', message, { status: 502, ...(hint ? { hint } : {}), cause }),
 
+  unauthorized: (message = '访问未授权或凭证已失效', hint?: string) =>
+    new AppError('UNAUTHORIZED', message, {
+      status: 401,
+      hint: hint ?? '请输入正确的访问密码重新登录。',
+    }),
+
   needAuth: (message: string, hint?: string) =>
     new AppError('NEED_AUTH', message, {
       status: 401,

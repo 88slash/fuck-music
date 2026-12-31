@@ -6,3 +6,5 @@ data/
 downloads/
 converted/
 .cache/
+packages/app/
+release-artifacts/

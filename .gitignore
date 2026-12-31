@@ -13,3 +13,11 @@ converted/
 .env
 .env.local
 packages/server/config.local.json
+
+# Flutter 构建产物与签名密钥
+packages/app/build/
+packages/app/.dart_tool/
+packages/app/android/key.properties
+packages/app/android/*.jks
+packages/app/android/app/*.jks
+release-artifacts/
